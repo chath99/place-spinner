@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Locked</title>
+<style>
+  html,body{margin:0;height:100%;font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f6f5f2;color:#1d1d1f}
+  main{min-height:100%;display:grid;place-items:center;padding:16px;box-sizing:border-box}
+  form{background:#fff;border:1px solid #e4e2dd;border-radius:14px;padding:28px;width:100%;max-width:340px;box-shadow:0 6px 24px rgba(0,0,0,.06)}
+  h1{font-size:20px;margin:0 0 4px} p{margin:0 0 16px;color:#6b6b70;font-size:14px}
+  input[type=password]{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #d6d4ce;border-radius:8px}
+  label{display:flex;gap:8px;align-items:center;font-size:14px;color:#6b6b70;margin:12px 0}
+  button{width:100%;font:inherit;font-weight:600;padding:10px;border:0;border-radius:8px;background:#e4572e;color:#fff;cursor:pointer}
+  button:disabled{opacity:.6} #err{color:#b23a1d;font-size:14px;min-height:20px;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+  <form id="f">
+    <h1>🔒 Password required</h1>
+    <p>This page is private.</p>
+    <input type="password" id="pw" autocomplete="current-password" placeholder="Password" autofocus required>
+    <label><input type="checkbox" id="remember"> Remember on this device</label>
+    <button id="go">Unlock</button>
+    <div id="err"></div>
+  </form>
+</main>
+<script>
+{
+  const SALT = '__SALT__', IV = '__IV__', ITER = __ITER__, DATA = '__DATA__';
+  const KEY_STORE = 'locked-page-key:' + location.pathname;
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const $ = id => document.getElementById(id);
+
+  async function deriveKey(pw) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: unb64(SALT), iterations: ITER, hash: 'SHA-256' }, base, 256));
+  }
+  async function decrypt(raw) {
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(IV) }, key, unb64(DATA));
+    return new TextDecoder().decode(pt);
+  }
+  function show(html) { document.open(); document.write(html); document.close(); }
+
+  if (!window.crypto || !crypto.subtle) {
+    $('err').textContent = 'This page must be opened over https (or localhost) to decrypt.';
+  }
+  // Visiting with #lock forgets a remembered key.
+  if (location.hash === '#lock') { try { localStorage.removeItem(KEY_STORE); } catch {} history.replaceState(null, '', location.pathname); }
+
+  (async () => {   // auto-unlock with a remembered key
+    let saved; try { saved = localStorage.getItem(KEY_STORE); } catch {}
+    if (!saved) return;
+    try { show(await decrypt(unb64(saved))); } catch { try { localStorage.removeItem(KEY_STORE); } catch {} }
+  })();
+
+  $('f').addEventListener('submit', async e => {
+    e.preventDefault();
+    $('go').disabled = true; $('err').textContent = ''; $('go').textContent = 'Unlocking…';
+    try {
+      const raw = await deriveKey($('pw').value);
+      const html = await decrypt(raw);
+      if ($('remember').checked) { try { localStorage.setItem(KEY_STORE, btoa(String.fromCharCode(...raw))); } catch {} }
+      show(html);
+    } catch {
+      $('err').textContent = 'Wrong password.';
+      $('go').disabled = false; $('go').textContent = 'Unlock'; $('pw').select();
+    }
+  });
+}
+</script>
+</body>
+</html>

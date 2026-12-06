@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Place Spinner</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --bg:#f6f5f2; --panel:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e4e2dd; --accent:#e4572e; --row:46px; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; font:14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  #app { display:grid; grid-template-columns: 380px 1fr; height:100vh; }
+  #side { overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:16px; display:flex; flex-direction:column; gap:16px; }
+  #map { height:100%; }
+  h1 { font-size:20px; margin:0; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; }
+  section { border:1px solid var(--line); border-radius:10px; padding:12px; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 10px; cursor:pointer; }
+  button:hover { background:#f1f0ec; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; padding:10px 28px; font-size:16px; }
+  button.primary:hover { filter:brightness(.95); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .muted { color:var(--muted); font-size:12px; }
+
+  /* Slot-machine reel */
+  #reel { position:relative; height:calc(var(--row) * 5); overflow:hidden; border-radius:10px; background:#1d1d1f;
+          -webkit-mask-image:linear-gradient(transparent, #000 28%, #000 72%, transparent);
+                  mask-image:linear-gradient(transparent, #000 28%, #000 72%, transparent); }
+  #strip { position:absolute; left:0; right:0; top:0; z-index:1; will-change:transform; }
+  #strip div { height:var(--row); line-height:var(--row); padding:0 18px; text-align:center; color:#f3f1ec; font-size:17px; font-weight:600;
+               white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #strip div.win { color:#fff; }
+  #band { position:absolute; left:6px; right:6px; top:calc(var(--row) * 2); height:var(--row); border-radius:8px;
+          border:2px solid var(--accent); background:rgba(228,87,46,.18); pointer-events:none; z-index:0; transition:background .3s; }
+  #band::before, #band::after { content:''; position:absolute; top:50%; transform:translateY(-50%); border:8px solid transparent; }
+  #band::before { left:-2px; border-left-color:var(--accent); }
+  #band::after { right:-2px; border-right-color:var(--accent); }
+  #reel.done #band { background:var(--accent); }
+
+  #result { text-align:center; min-height:48px; }
+  #result .name { font-size:18px; font-weight:700; }
+  #list { list-style:none; margin:0; padding:0; max-height:300px; overflow-y:auto; }
+  #list li { display:flex; align-items:center; gap:6px; padding:4px 2px; border-bottom:1px solid #f0efeb; }
+  #list li .n { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+  #list li .n:hover { text-decoration:underline; }
+  #list li button { padding:2px 6px; font-size:12px; }
+  #list li.win { background:#fff3ee; }
+  body.picking #map { cursor:crosshair; }
+  #banner { position:absolute; z-index:1000; top:10px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:6px 12px; border-radius:8px; display:none; }
+  body.picking #banner { display:block; }
+  @media (max-width: 800px) {
+    #app { grid-template-columns:1fr; grid-template-rows:auto 55vh; height:auto; }
+    #side { border-right:none; order:1; }
+    #mapBox { order:0; height:55vh; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="side">
+    <div>
+      <h1>🎰 Place Spinner</h1>
+      <div class="muted">Spin to pick from <b id="listTitle"></b>.</div>
+    </div>
+
+    <section>
+      <div id="reel"><div id="strip"></div><div id="band"></div></div>
+      <div class="row" style="justify-content:center;margin-top:12px">
+        <button class="primary" id="spin">Spin!</button>
+      </div>
+      <div class="row" style="justify-content:center;margin-top:8px">
+        <label class="muted"><input type="checkbox" id="inView"> Only places in map view</label>
+        <label class="muted"><input type="checkbox" id="removeAfter"> Untick after pick</label>
+      </div>
+      <div id="result" style="margin-top:8px"></div>
+    </section>
+
+    <section>
+      <div class="row" style="justify-content:space-between">
+        <h2 style="margin:0">Places <span id="count" class="muted"></span></h2>
+        <div class="row">
+          <button id="allOn" title="Include all">All</button>
+          <button id="allOff" title="Exclude all">None</button>
+          <button id="reset" title="Undo all ticks, removals and pins">Reset</button>
+        </div>
+      </div>
+      <ul id="list" style="margin-top:8px"></ul>
+    </section>
+  </aside>
+  <div id="mapBox" style="position:relative">
+    <div id="map"></div>
+    <div id="banner">Click on the map to move this place · <a href="#" id="cancelPick" style="color:#ffb59e">cancel</a></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(() => {
+  // ---------- Data (injected by tools/build.py) ----------
+  const LIST_TITLE = /*__LIST_TITLE__*/"Sample list";
+  // Each place: [name, address, lat, lng, google_cid]
+  const PLACES = /*__PLACES__*/[["Sample place","",-37.8136,144.9631,""]];
+
+  // ---------- State ----------
+  // Only the user's tweaks are stored, so rebuilding with an updated list still shows new places.
+  const STORE = 'placeSpinner.prefs.v2';
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let prefs = { off: [], removed: [], pins: {} };
+  try { prefs = Object.assign(prefs, JSON.parse(localStorage.getItem(STORE)) || {}); } catch {}
+  const savePrefs = () => { try { localStorage.setItem(STORE, JSON.stringify(prefs)); } catch {} };
+
+  let places = [];
+  function buildPlaces() {
+    const off = new Set(prefs.off), removed = new Set(prefs.removed);
+    places = PLACES.map(([name, address, lat, lng, cid]) => {
+      const id = cid || name;
+      const pin = prefs.pins[id];
+      return { id, name, address, lat: pin ? pin[0] : lat, lng: pin ? pin[1] : lng,
+               url: cid ? `https://maps.google.com/?cid=${cid}` : '', on: !off.has(id) };
+    }).filter(p => !removed.has(p.id));
+  }
+  function setOn(p, on) {
+    p.on = on;
+    prefs.off = prefs.off.filter(x => x !== p.id);
+    if (!on) prefs.off.push(p.id);
+  }
+  let pickingId = null, spinning = false, winnerId = null;
+
+  // ---------- Map ----------
+  const map = L.map('map', { worldCopyJump: true }).setView([20, 0], 2);
+  // OSM's servers require a Referer, so it only works when this page is served over http(s)
+  // (e.g. GitHub Pages). Opened as a local file:// page it shows "Access blocked"; use CARTO then.
+  const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+  const CARTO_ATTR = OSM_ATTR + ' &copy; <a href="https://carto.com/attributions">CARTO</a>';
+  const baseLayers = {
+    'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM_ATTR }),
+    'Streets (CARTO Voyager)': L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: CARTO_ATTR }),
+    'Light (CARTO Positron)': L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: CARTO_ATTR }),
+  };
+  baseLayers['OpenStreetMap'].addTo(map);
+  L.control.layers(baseLayers, null, { position: 'topright' }).addTo(map);
+  const markers = new Map(), layer = L.layerGroup().addTo(map);
+
+  const gmapsLink = p => p.url || `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
+  const popupHtml = p => `<b>${esc(p.name)}</b>${p.address ? `<br><span style="color:#666">${esc(p.address)}</span>` : ''}<br><a href="${esc(gmapsLink(p))}" target="_blank" rel="noopener">Open in Google Maps ↗</a>`;
+  function renderMarkers() {
+    layer.clearLayers(); markers.clear();
+    for (const p of places) {
+      const win = p.id === winnerId;
+      const m = L.circleMarker([p.lat, p.lng], {
+        radius: win ? 11 : 7, weight: 2, color: '#fff',
+        fillColor: win ? '#e4572e' : (p.on ? '#2a6f97' : '#9aa0a6'), fillOpacity: win ? 1 : .85
+      }).bindPopup(popupHtml(p)).bindTooltip(esc(p.name));
+      m.addTo(layer); if (win) m.bringToFront();
+      markers.set(p.id, m);
+    }
+  }
+  function fitAll() {   // zoom to the main cluster: places within ~60 km of the median point
+    let pts = places.map(p => [p.lat, p.lng]);
+    if (pts.length > 4) {
+      const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+      const c = L.latLng(med(pts.map(p => p[0])), med(pts.map(p => p[1])));
+      const near = pts.filter(p => c.distanceTo(p) < 60000);
+      if (near.length >= pts.length * 0.5) pts = near;
+    }
+    if (pts.length === 1) map.setView(pts[0], 14);
+    else if (pts.length) map.fitBounds(pts, { padding: [30, 30], maxZoom: 15 });
+  }
+  map.on('click', e => {
+    if (!pickingId) return;
+    const p = places.find(x => x.id === pickingId);
+    if (p) { p.lat = +e.latlng.lat.toFixed(6); p.lng = +e.latlng.lng.toFixed(6); prefs.pins[p.id] = [p.lat, p.lng]; savePrefs(); }
+    stopPicking(); refresh();
+  });
+  function stopPicking() { pickingId = null; document.body.classList.remove('picking'); }
+  $('cancelPick').onclick = e => { e.preventDefault(); stopPicking(); };
+
+  // ---------- List ----------
+  function refresh() { renderList(); renderMarkers(); if (!spinning) idleReel(); }
+  function renderList() {
+    $('count').textContent = `(${places.filter(p => p.on).length}/${places.length} on the reel)`;
+    $('list').innerHTML = places.map(p => `<li data-id="${esc(p.id)}" class="${p.id === winnerId ? 'win' : ''}">
+        <input type="checkbox" data-act="toggle" ${p.on ? 'checked' : ''} title="Include on the reel">
+        <span class="n" data-act="focus" title="${esc(p.name)}">${esc(p.name)}</span>
+        <button data-act="pin" title="Move this place by clicking the map">📍</button>
+        <button data-act="del" title="Remove">✕</button></li>`).join('');
+  }
+  $('list').addEventListener('click', e => {
+    const act = e.target.dataset.act; if (!act) return;
+    const id = e.target.closest('li').dataset.id, p = places.find(x => x.id === id);
+    if (act === 'toggle') { setOn(p, e.target.checked); savePrefs(); refresh(); }
+    if (act === 'focus') focusPlace(p);
+    if (act === 'del') { prefs.removed.push(p.id); savePrefs(); places = places.filter(x => x !== p); refresh(); }
+    if (act === 'pin') { pickingId = id; document.body.classList.add('picking'); }
+  });
+  function focusPlace(p) {
+    map.flyTo([p.lat, p.lng], Math.max(map.getZoom(), 15), { duration: 1 });
+    setTimeout(() => markers.get(p.id)?.openPopup(), 1000);
+  }
+
+  // ---------- Reel ----------
+  const ROW = () => $('strip').firstElementChild?.offsetHeight || 46;
+  const CENTER = 2;   // the highlighted row is the 3rd of 5 visible rows
+  function candidates() {
+    let c = places.filter(p => p.on);
+    if ($('inView').checked) { const b = map.getBounds(); c = c.filter(p => b.contains([p.lat, p.lng])); }
+    return c;
+  }
+  const randInt = n => crypto.getRandomValues(new Uint32Array(1))[0] % n;
+  function sequence(items, n) {   // n random names, avoiding the same name twice in a row
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      let p = items[randInt(items.length)];
+      if (items.length > 1) while (out.length && p === out[out.length - 1]) p = items[randInt(items.length)];
+      out.push(p);
+    }
+    return out;
+  }
+  function setStrip(seq, y) {
+    $('strip').innerHTML = seq.map(p => `<div>${esc(p.name)}</div>`).join('');
+    $('strip').style.transform = `translateY(${y}px)`;
+  }
+  function idleReel() {
+    const items = candidates();
+    $('reel').classList.remove('done');
+    if (!items.length) { setStrip([{ name: 'No places on the reel' }], CENTER * 46); return; }
+    const current = winnerId && items.find(p => p.id === winnerId);
+    const seq = sequence(items, 5);
+    if (current) seq[CENTER] = current;
+    setStrip(seq, 0);
+  }
+  function spin() {
+    const items = candidates();
+    if (spinning) return;
+    if (!items.length) {
+      $('result').innerHTML = '<span class="muted">No places on the reel. Tick some places, or zoom out if "Only places in map view" is on.</span>';
+      return;
+    }
+    spinning = true; $('spin').disabled = true; $('result').innerHTML = '';
+    $('reel').classList.remove('done');
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const LEN = reduce ? 12 : 70;                  // how many names fly past
+    const winner = items[randInt(items.length)];
+    const seq = sequence(items, LEN + CENTER * 2 + 1);
+    const stopAt = LEN;                            // index of the winner in the strip
+    seq[stopAt] = winner;
+    // keep the rows on screen at the start the same as the idle reel, so the spin starts seamlessly
+    const shown = [...$('strip').children].map(d => d.textContent);
+    shown.forEach((name, i) => { const p = items.find(x => x.name === name); if (p && i < seq.length) seq[i] = p; });
+    seq[stopAt] = winner;
+    setStrip(seq, 0);
+    const row = ROW(), endY = -(stopAt - CENTER) * row;
+    const dur = reduce ? 600 : 4800 + Math.random() * 1200, t0 = performance.now();
+    const ease = t => 1 - Math.pow(1 - t, 4);
+    (function frame(now) {
+      const t = Math.min(1, (now - t0) / dur);
+      $('strip').style.transform = `translateY(${endY * ease(t)}px)`;
+      if (t < 1) return requestAnimationFrame(frame);
+      $('strip').children[stopAt].classList.add('win');
+      $('reel').classList.add('done');
+      spinning = false; $('spin').disabled = false;
+      announce(winner);
+    })(t0);
+  }
+  function announce(p) {
+    winnerId = p.id;
+    $('result').innerHTML = `<div class="muted">You're going to…</div><div class="name">${esc(p.name)}</div>
+      ${p.address ? `<div class="muted">${esc(p.address)}</div>` : ''}
+      <div class="row" style="justify-content:center;margin-top:6px">
+        <a href="${esc(gmapsLink(p))}" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>`;
+    if ($('removeAfter').checked) { setOn(p, false); savePrefs(); }
+    renderList(); renderMarkers();      // leave the reel showing the winner
+    focusPlace(p);
+    document.querySelector('#list li.win')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ---------- Wiring ----------
+  $('listTitle').textContent = LIST_TITLE;
+  $('spin').onclick = spin;
+  $('inView').onchange = () => { if (!spinning) idleReel(); };
+  map.on('moveend', () => { if ($('inView').checked && !spinning) idleReel(); });
+  $('allOn').onclick = () => { places.forEach(p => setOn(p, true)); savePrefs(); refresh(); };
+  $('allOff').onclick = () => { places.forEach(p => setOn(p, false)); savePrefs(); refresh(); };
+  $('reset').onclick = () => {
+    if (!confirm('Undo all ticks, removals and moved pins?')) return;
+    prefs = { off: [], removed: [], pins: {} }; savePrefs(); winnerId = null; $('result').innerHTML = '';
+    buildPlaces(); refresh(); fitAll();
+  };
+
+  buildPlaces(); refresh(); fitAll();
+})();
+</script>
+</body>
+</html>
