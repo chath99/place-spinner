@@ -29,6 +29,8 @@ def extract(data):
             if not address and info[2] and info[2].startswith(name):
                 address = info[2][len(name):].lstrip(", ")
             cid = info[6][1] if info[6] else ""
+            if cid and cid.startswith("-"):   # Google stores the 64-bit place id signed; links need it unsigned
+                cid = str(int(cid) + 2**64)
             places.append([name, address, round(lat, 6), round(lng, 6), cid])
         except (IndexError, TypeError) as ex:
             print(f"skipped an entry ({ex}): {str(entry)[:120]}", file=sys.stderr)

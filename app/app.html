@@ -52,6 +52,8 @@
 
   #result { text-align:center; min-height:48px; }
   #result .name { font-size:18px; font-weight:700; }
+  a.go { display:inline-block; margin-top:8px; padding:10px 18px; border-radius:8px; background:#1a73e8; color:#fff; font-weight:600; text-decoration:none; }
+  a.go:hover { filter:brightness(.95); }
   #list { list-style:none; margin:0; padding:0; max-height:300px; overflow-y:auto; }
   #list li { display:flex; align-items:center; gap:6px; padding:4px 2px; border-bottom:1px solid #f0efeb; }
   #list li .n { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
@@ -143,24 +145,27 @@
   const savePrefs = () => { try { localStorage.setItem(STORE, JSON.stringify(prefs)); } catch {} };
 
   let places = [];
+  // Google's data has some place ids (cid) as signed 64-bit numbers; links need the unsigned form.
+  const unsignedCid = c => (c && c[0] === '-') ? (BigInt(c) + (1n << 64n)).toString() : c;
   function buildPlaces() {
     const off = new Set(prefs.off), removed = new Set(prefs.removed), offLists = new Set(prefs.offLists);
     const seen = new Map();     // a place saved in several lists appears once
     for (const l of LISTS) {
       if (offLists.has(l.id)) continue;
-      for (const [name, address, lat, lng, cid] of l.places) {
-        const id = cid || name;
-        if (seen.has(id) || removed.has(id)) continue;
-        const pin = prefs.pins[id];
-        seen.set(id, { id, name, address, lat: pin ? pin[0] : lat, lng: pin ? pin[1] : lng,
-                       url: cid ? `https://maps.google.com/?cid=${cid}` : '', on: !off.has(id) });
+      for (const [name, address, lat, lng, rawCid] of l.places) {
+        const cid = unsignedCid(rawCid), id = cid || name;
+        const was = rawCid && rawCid !== cid ? rawCid : id;   // saved settings may use the old signed id
+        if (seen.has(id) || removed.has(id) || removed.has(was)) continue;
+        const pin = prefs.pins[id] || prefs.pins[was];
+        seen.set(id, { id, was, name, address, lat: pin ? pin[0] : lat, lng: pin ? pin[1] : lng,
+                       url: cid ? `https://maps.google.com/?cid=${cid}` : '', on: !(off.has(id) || off.has(was)) });
       }
     }
     places = [...seen.values()];
   }
   function setOn(p, on) {
     p.on = on;
-    prefs.off = prefs.off.filter(x => x !== p.id);
+    prefs.off = prefs.off.filter(x => x !== p.id && x !== p.was);
     if (!on) prefs.off.push(p.id);
   }
   let pickingId = null, spinning = false, winnerId = null;
@@ -175,7 +180,11 @@
   const markers = new Map(), layer = L.layerGroup().addTo(map);
 
   const gmapsLink = p => p.url || `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
-  const popupHtml = p => `<b>${esc(p.name)}</b>${p.address ? `<br><span style="color:#666">${esc(p.address)}</span>` : ''}<br><a href="${esc(gmapsLink(p))}" target="_blank" rel="noopener">Open in Google Maps ↗</a>`;
+  // Touch devices: open in the same tab, which lets iOS/Android hand Google Maps links to the Maps app.
+  // Desktop: open a new tab.
+  const TOUCH = matchMedia('(pointer: coarse)').matches;
+  const linkTarget = TOUCH ? '' : ' target="_blank" rel="noopener"';
+  const popupHtml = p => `<b>${esc(p.name)}</b>${p.address ? `<br><span style="color:#666">${esc(p.address)}</span>` : ''}<br><a href="${esc(gmapsLink(p))}"${linkTarget}>Open in Google Maps ↗</a>`;
   function renderMarkers() {
     layer.clearLayers(); markers.clear();
     for (const p of places) {
@@ -300,7 +309,7 @@
     $('result').innerHTML = `<div class="muted">You're going to…</div><div class="name">${esc(p.name)}</div>
       ${p.address ? `<div class="muted">${esc(p.address)}</div>` : ''}
       <div class="row" style="justify-content:center;margin-top:6px">
-        <a href="${esc(gmapsLink(p))}" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>`;
+        <a class="go" href="${esc(gmapsLink(p))}"${linkTarget}>Open in Google Maps</a></div>`;
     if ($('removeAfter').checked) { setOn(p, false); savePrefs(); }
     renderList(); renderMarkers();      // leave the reel showing the winner
     focusPlace(p);
