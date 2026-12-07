@@ -11,7 +11,9 @@
   html, body { margin:0; height:100%; font:14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
   #app { display:grid; grid-template-columns: 380px 1fr; height:100vh; }
   #side { overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:16px; display:flex; flex-direction:column; gap:16px; }
-  #map { height:100%; }
+  #map { height:100%; background:#e8e8e6; }
+  /* grey basemap: only the tiles are filtered, so markers and popups keep their colours */
+  #map .leaflet-tile-pane { filter:grayscale(1) contrast(.9) brightness(1.04); }
   h1 { font-size:20px; margin:0; }
   h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; }
   section { border:1px solid var(--line); border-radius:10px; padding:12px; }
@@ -159,17 +161,11 @@
 
   // ---------- Map ----------
   const map = L.map('map', { worldCopyJump: true }).setView([20, 0], 2);
-  // OSM's servers require a Referer, so it only works when this page is served over http(s)
-  // (e.g. GitHub Pages). Opened as a local file:// page it shows "Access blocked"; use CARTO then.
-  const OSM_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
-  const CARTO_ATTR = OSM_ATTR + ' &copy; <a href="https://carto.com/attributions">CARTO</a>';
-  const baseLayers = {
-    'OpenStreetMap': L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: OSM_ATTR }),
-    'Streets (CARTO Voyager)': L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: CARTO_ATTR }),
-    'Light (CARTO Positron)': L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom: 20, subdomains: 'abcd', attribution: CARTO_ATTR }),
-  };
-  baseLayers['OpenStreetMap'].addTo(map);
-  L.control.layers(baseLayers, null, { position: 'topright' }).addTo(map);
+  // OpenStreetMap tiles, shown in greyscale by CSS (#map .leaflet-tile-pane). OSM's servers require a
+  // Referer, so tiles only load when this page is served over http(s), e.g. GitHub Pages.
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
   const markers = new Map(), layer = L.layerGroup().addTo(map);
 
   const gmapsLink = p => p.url || `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}`;
