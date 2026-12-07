@@ -3,11 +3,13 @@
 // Usage:
 //   node tools/update_lists.js add       # link from ADD_PAYLOAD (encrypted by the site) or ADD_LINK (plain)
 //   node tools/update_lists.js refresh   # re-fetch every list; rebuild only if something changed
+//   node tools/update_lists.js remove    # list id from REMOVE_PAYLOAD (encrypted by the site) or REMOVE_ID (plain)
 //   node tools/update_lists.js rebuild   # rebuild from the stored lists without fetching
 //
 // Env:  PLACES_PASSWORD (required)  page password; also encrypts data/lists.enc
 //       DISPATCH_TOKEN  (optional)  GitHub token baked into the encrypted page so the site can add lists
 //       ADD_PAYLOAD / ADD_LINK      the list to add
+//       REMOVE_PAYLOAD / REMOVE_ID  the list to remove
 //       GITHUB_OUTPUT   (optional)  set by GitHub Actions; receives result=..., changed=...
 //
 // State lives in data/lists.enc: {"lists":[{"id","link","title","places":[[name,address,lat,lng,cid],...]}]},
@@ -39,7 +41,7 @@ function extract(raw, tag) {   // raw Google response -> { title, places } via e
 async function main() {
   const action = process.argv[2];
   const password = process.env.PLACES_PASSWORD;
-  if (!['add', 'refresh', 'rebuild'].includes(action)) throw new Error('usage: update_lists.js add|refresh|rebuild');
+  if (!['add', 'remove', 'refresh', 'rebuild'].includes(action)) throw new Error('usage: update_lists.js add|remove|refresh|rebuild');
   if (!password) throw new Error('PLACES_PASSWORD is not set');
   fs.mkdirSync(BUILD, { recursive: true });
 
@@ -72,6 +74,18 @@ async function main() {
     console.log(`added a list with ${places.length} places (${state.lists.length} lists total)`);
   }
 
+  if (action === 'remove') {
+    let id = process.env.REMOVE_ID;
+    if (!id && process.env.REMOVE_PAYLOAD) {
+      try { id = decrypt(key, JSON.parse(process.env.REMOVE_PAYLOAD)).trim(); }
+      catch { output({ result: 'bad-payload' }); throw new Error('could not decrypt the list id sent by the site'); }
+    }
+    const i = state.lists.findIndex(l => l.id === id);
+    if (i < 0) { console.log('no such list; nothing to do'); output({ result: 'not-found', changed: false }); return; }
+    state.lists.splice(i, 1);
+    console.log(`removed a list (${state.lists.length} lists left)`);
+  }
+
   if (action === 'refresh') {
     let failed = 0;
     for (const [i, l] of state.lists.entries()) {
@@ -94,7 +108,7 @@ async function main() {
   encryptPage(fs.readFileSync(path.join(BUILD, 'place-spinner.html'), 'utf8'), PAGE, password, salt);
   fs.mkdirSync(path.dirname(STATE), { recursive: true });
   fs.writeFileSync(STATE, JSON.stringify({ salt, ...encrypt(key, JSON.stringify(state)) }) + '\n');
-  output({ result: action === 'add' ? 'added' : action === 'refresh' ? 'refreshed' : 'rebuilt', changed: true });
+  output({ result: { add: 'added', remove: 'removed', refresh: 'refreshed', rebuild: 'rebuilt' }[action], changed: true });
 }
 
 main().catch(e => { console.error('error:', e.message); process.exit(1); });

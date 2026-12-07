@@ -26,6 +26,7 @@
   #lists li { display:flex; align-items:center; gap:8px; padding:5px 2px; border-bottom:1px solid #f0efeb; }
   #lists li label { flex:1; display:flex; gap:8px; align-items:center; cursor:pointer; min-width:0; }
   #lists li .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  #lists li .del { padding:2px 7px; font-size:12px; }
   #addForm input { flex:1; min-width:0; font:inherit; border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
   #addStatus { margin-top:8px; font-size:13px; }
   #addStatus.warn { color:#8a5a00; background:#fff4d6; border-radius:8px; padding:6px 8px; }
@@ -322,7 +323,8 @@
     $('lists').innerHTML = LISTS.map(l => `<li><label>
         <input type="checkbox" data-list="${esc(l.id)}" ${offLists.has(l.id) ? '' : 'checked'}>
         <span class="t" title="${esc(l.title)}">${esc(l.title)}</span></label>
-        <span class="muted">${l.places.length}</span></li>`).join('');
+        <span class="muted">${l.places.length}</span>
+        <button class="del" data-del="${esc(l.id)}" title="Delete this list" aria-label="Delete ${esc(l.title)}">✕</button></li>`).join('');
     if (UPDATED) $('updated').textContent = 'Lists last updated ' + new Date(UPDATED).toLocaleString();
   }
   $('lists').addEventListener('change', e => {
@@ -361,40 +363,65 @@
     }
     throw new Error('the update did not start');
   }
+  // Start the workflow, wait for it, and return which "Result: …" steps ran. Throws on failure.
+  let busy = false;
+  async function runWorkflow(action, secret, workingText) {
+    const since = new Date(Date.now() - 10000);
+    const res = await gh(`/actions/workflows/${GH.workflow}/dispatches`, { method: 'POST', body: JSON.stringify({
+      ref: 'main', inputs: { action, payload: await encryptLink(secret) }, return_run_details: true }) });
+    const runId = res?.workflow_run_id || await findRun(since);
+    let run;
+    for (let i = 0; i < 120; i++) {
+      run = await gh(`/actions/runs/${runId}`);
+      if (run.status === 'completed') break;
+      status(run.status === 'queued' ? 'Waiting for GitHub to start…' : workingText);
+      await sleep(4000);
+    }
+    if (run.status !== 'completed') throw new Error('it is taking longer than expected; check back in a few minutes');
+    const { jobs } = await gh(`/actions/runs/${runId}/jobs`);
+    const steps = jobs.flatMap(j => j.steps || []);
+    const did = name => steps.some(s => s.name === name && s.conclusion === 'success');
+    if (run.conclusion !== 'success') throw new Error(did('Result: blocked') ? 'Google blocked the request; try again later' : 'the update failed');
+    return did;
+  }
+  function setBusy(on) { busy = on; document.querySelectorAll('#addBtn, #lists .del').forEach(b => b.disabled = on); }
+  async function reloadFresh(text) {
+    status(text, 'ok'); await sleep(1500);
+    location.href = location.pathname + '?v=' + Date.now();   // skip the cached copy of the page
+  }
+
   $('addForm').addEventListener('submit', async e => {
     e.preventDefault();
+    if (busy) return;
     const link = $('addLink').value.trim();
     if (!isMapsLink(link)) return status('That doesn’t look like a Google Maps link. In Google Maps, open the list → Share → Copy link.', 'err');
     const id = idFromUrl(link);
     const dup = LISTS.find(l => l.link === link || (id && l.id === id));
     if (dup) return status(`“${dup.title}” is already in your lists, so it wasn’t added again.`, 'warn');
     if (!GH.token) return status('Adding lists isn’t set up yet: the page was built without a GitHub token.', 'err');
-    $('addBtn').disabled = true;
+    setBusy(true); status('Starting…');
     try {
-      status('Starting…');
-      const since = new Date(Date.now() - 10000);
-      const res = await gh(`/actions/workflows/${GH.workflow}/dispatches`, { method: 'POST', body: JSON.stringify({
-        ref: 'main', inputs: { action: 'add', payload: await encryptLink(link) }, return_run_details: true }) });
-      const runId = res?.workflow_run_id || await findRun(since);
-      let run;
-      for (let i = 0; i < 120; i++) {
-        run = await gh(`/actions/runs/${runId}`);
-        if (run.status === 'completed') break;
-        status(run.status === 'queued' ? 'Waiting for GitHub to start…' : 'Fetching the list and rebuilding the page (about a minute)…');
-        await sleep(4000);
-      }
-      if (run.status !== 'completed') throw new Error('it is taking longer than expected; check back in a few minutes');
-      const { jobs } = await gh(`/actions/runs/${runId}/jobs`);
-      const steps = jobs.flatMap(j => j.steps || []);
-      const did = name => steps.some(s => s.name === name && s.conclusion === 'success');
+      const did = await runWorkflow('add', link, 'Fetching the list and rebuilding the page (about a minute)…');
       if (did('Result: already added')) return status('That list is already in your lists, so it wasn’t added again.', 'warn');
-      if (run.conclusion !== 'success') throw new Error(did('Result: blocked') ? 'Google blocked the request; try again later' : 'the update failed');
-      status('List added! Reloading…', 'ok');
-      await sleep(1500);
-      location.href = location.pathname + '?v=' + Date.now();   // skip the cached copy of the page
+      await reloadFresh('List added! Reloading…');
     } catch (err) {
       status(`Couldn’t add the list: ${err.message}.`, 'err');
-    } finally { $('addBtn').disabled = false; }
+    } finally { setBusy(false); }
+  });
+
+  $('lists').addEventListener('click', async e => {
+    const id = e.target.dataset.del; if (!id || busy) return;
+    const l = LISTS.find(x => x.id === id);
+    if (!GH.token) return status('Deleting lists isn’t set up yet: the page was built without a GitHub token.', 'err');
+    if (!confirm(`Delete “${l.title}” (${l.places.length} places) from the spinner?\n\nThis doesn’t change the list in Google Maps.`)) return;
+    setBusy(true); status('Starting…');
+    try {
+      const did = await runWorkflow('remove', id, 'Removing the list and rebuilding the page (about a minute)…');
+      if (did('Result: not found')) return reloadFresh('That list was already deleted. Reloading…');
+      await reloadFresh('List deleted! Reloading…');
+    } catch (err) {
+      status(`Couldn’t delete the list: ${err.message}.`, 'err');
+    } finally { setBusy(false); }
   });
 
   buildPlaces(); renderLists(); refresh(); fitAll();

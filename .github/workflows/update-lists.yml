@@ -13,10 +13,10 @@ on:
       action:
         description: What to do
         type: choice
-        options: [refresh, rebuild, add]
+        options: [refresh, rebuild, add, remove]
         default: refresh
       payload:
-        description: Encrypted list link (sent by the site for "add")
+        description: Encrypted list link ("add") or list id ("remove"), sent by the site
         required: false
         default: ''
   schedule:
@@ -47,7 +47,8 @@ jobs:
         id: update
         env:
           ACTION: ${{ inputs.action || 'refresh' }}
-          ADD_PAYLOAD: ${{ inputs.payload }}
+          ADD_PAYLOAD: ${{ inputs.action == 'add' && inputs.payload || '' }}
+          REMOVE_PAYLOAD: ${{ inputs.action == 'remove' && inputs.payload || '' }}
           PLACES_PASSWORD: ${{ secrets.PLACES_PASSWORD }}
           DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
         run: node tools/update_lists.js "$ACTION"
@@ -56,6 +57,9 @@ jobs:
       - name: 'Result: already added'
         if: steps.update.outputs.result == 'duplicate'
         run: echo "That list is already added; nothing changed."
+      - name: 'Result: not found'
+        if: steps.update.outputs.result == 'not-found'
+        run: echo "That list was not found; nothing changed."
       - name: 'Result: blocked'
         if: failure() && steps.update.outputs.result == 'blocked'
         run: echo "Google blocked the request."
