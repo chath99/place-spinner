@@ -193,8 +193,11 @@ show up. The app also accepts old signed-cid keys.
 7. **The salt is stable across rebuilds,** so remembered devices stay unlocked after every nightly refresh.
 8. **Each place appears once at display time;** the stored data keeps each list's full contents.
    - Deleting a list therefore never loses places that another list also has.
-   - A later change was considered: store each place once and show each list's overlap ("48 places ·
-     12 already in other lists"). The owner decided against it, since the reel already shows each place once.
+   - The page (not the stored data) holds each place once: `build.py` `merge()` injects `LISTS`
+     (`{id, link, title, count, dupes}`) and `PLACES` (`[name, address, lat, lng, cid, [list indexes]]`).
+     The Lists section shows each list's overlap ("48 places · 12 already in other lists"), and adding a
+     list reports how many places were new. First dropped, then merged into main as PR #2 (December 2026).
+     Counts are after the food filter.
 9. **A reel instead of a wheel.** The owner wanted to see the names spinning. A wheel with 200+ slices
    can't show labels. The reel uses a quartic ease-out over about 5 s, and the winner is chosen first
    with `crypto.getRandomValues`.
@@ -252,7 +255,6 @@ preinstalled in Claude Code cloud sessions):
 
 - A `rekey` action to change the password (decrypt with the old one, re-encrypt with the new one).
 - Turn the Playwright checks into a committed test suite that runs on pull requests.
-- Show list overlap counts (built once, then dropped by the owner; see decision 8).
 - History of past picks, and avoid repeating recent picks.
 - Filters by Google category in the app (cafe, bar…). Categories are now stored in `data/lists.enc`;
   `build.py` strips them before injecting, so they'd need to be passed through.
@@ -261,8 +263,8 @@ preinstalled in Claude Code cloud sessions):
 
 ## Housekeeping left from the MVP
 
-- The branch `claude/list-overlap-1796627081` (the dropped overlap change) still exists on GitHub.
-  Delete it at github.com/chath99/place-spinner/branches.
+- The branch `claude/list-overlap-1796627081` (the overlap change, now merged as PR #2) still exists on
+  GitHub. Delete it at github.com/chath99/place-spinner/branches.
 - A Cloudflare API token was created for the abandoned Worker test. Revoke it in Cloudflare, and remove
   the copy saved in the Claude Code cloud environment's network secrets.
 - The `place-spinner` cloud environment allows `maps.app.goo.gl`, `www.google.com` and `plany.ae`.
