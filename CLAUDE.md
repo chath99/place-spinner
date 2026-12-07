@@ -1,27 +1,43 @@
 # Place Spinner
 
-A password-protected static page (GitHub Pages) that shows a Google Maps list on a map and spins a
-slot-machine reel of place names to pick one at random.
+A password-protected static page (GitHub Pages) that shows places from one or more Google Maps lists
+on a map and spins a slot-machine reel of their names to pick one at random. Lists can be added from
+the site itself, and every list is re-fetched nightly.
 
-## Layout
-- `app/app.html` — the app source, with placeholder data only (`/*__LIST_TITLE__*/`, `/*__PLACES__*/`).
-- `index.html` — the published page: the built app, encrypted (AES-256-GCM, PBKDF2-SHA256 600k). Only this file holds the list.
-- `tools/fetch_list.js` — opens a shared Google Maps list link in headless Chromium and saves the page's `entitylist/getlist` response.
+## How it fits together
+- `app/app.html` — the app source, with placeholder data only (`/*__LISTS__*/`, `/*__UPDATED__*/`, `/*__GH_TOKEN__*/`).
+- `index.html` — the published page: the built app, encrypted (AES-256-GCM, PBKDF2-SHA256 600k). It holds the
+  lists and the GitHub token. Its salt never changes between rebuilds, so "Remember on this device" keeps working.
+- `data/lists.enc` — encrypted state: every list's link, id, title and places. The source of truth for rebuilds.
+- `.github/workflows/update-lists.yml` — `add` (started by the site with an encrypted link), `refresh`
+  (nightly at 16:23 UTC, and manual), `rebuild` (no fetching). Commits `index.html` + `data/lists.enc`, then
+  deploys only `index.html` to Pages. The site reads the step names `Result: already added` / `Result: blocked`.
+- Repo secrets: `PLACES_PASSWORD` (page password) and `DISPATCH_TOKEN` (fine-grained PAT, this repo only,
+  Actions: read & write — baked into the encrypted page so the site can start the workflow).
+
+## Tools
+- `tools/update_lists.js add|refresh|rebuild` — the orchestrator (the workflow runs this).
+- `tools/fetch_list_plain.js` — resolve a share link and fetch Google's list data with plain HTTP.
+- `tools/fetch_list.js` — the same with headless Chromium (fallback; not used by the workflow).
 - `tools/extract_places.py` — raw response → `{"title", "places": [[name, address, lat, lng, cid], ...]}`.
-- `tools/build.py` — injects places.json into `app/app.html` (unencrypted output).
-- `tools/encrypt.js` + `tools/locked-template.html` — wrap a page in the password prompt.
-- `tools/rebuild.sh` — runs all of the above.
+- `tools/build.py` — injects lists (+ `DISPATCH_TOKEN`) into `app/app.html` (unencrypted output, build/ only).
+- `tools/secretbox.js`, `tools/encrypt.js`, `tools/locked-template.html` — encryption and the password page.
+- `tools/rebuild.sh` — run the orchestrator locally.
 
-## Rebuild after the list or the app changes
+## Running it
+Normally from the site or GitHub (Actions → Update lists → Run workflow). Locally:
 ```bash
-PLACES_PASSWORD='<password>' tools/rebuild.sh '<share link>'   # fetch fresh list
-PLACES_PASSWORD='<password>' tools/rebuild.sh                  # reuse build/raw_list.txt
+PLACES_PASSWORD='<password>' tools/rebuild.sh rebuild            # page without the "Add list" token
+PLACES_PASSWORD='<password>' ADD_LINK='<share link>' tools/rebuild.sh add
 ```
-Ask the user for the share link and password; neither is stored in the repo.
-Fetching the link needs network access to maps.app.goo.gl and www.google.com.
+Ask the user for the password; it is not stored in the repo. A local build has no `DISPATCH_TOKEN`
+unless the user provides it, so prefer running the workflow (`gh api .../actions/workflows/update-lists.yml/dispatches`).
+Google blocks Cloudflare's network; GitHub's runners work.
 
 ## Rules
-- The repo is public. Never commit anything with readable place data: `build/`, places.json, the
-  unencrypted page, the share link, or the password. Only the encrypted `index.html`.
-- Before committing, check: `git diff --cached | grep -c '<a place name>'` should be 0 outside `index.html` ciphertext.
-- Test a change by unlocking `index.html` in headless Chromium (serve it at an http://localhost URL so WebCrypto works).
+- The repo is public. Never commit anything readable: `build/`, `_site/`, links, list ids, titles, place
+  names, the password or the token. Only the encrypted `index.html` and `data/lists.enc`.
+- Workflow logs are public too: never print links, titles or place names (counts only).
+- Before committing, check `git diff --cached` for place names, list ids and share links (expect none).
+- Test changes by unlocking a build in headless Chromium at an http://localhost URL (WebCrypto needs it),
+  with api.github.com mocked for the add flow.

@@ -1,0 +1,81 @@
+# Adds a Google Maps list (started by the site), refreshes every list nightly, and redeploys the
+# encrypted page to GitHub Pages. Logs never contain links, list titles or place names.
+#
+# Needs repo secrets:  PLACES_PASSWORD  page password (also encrypts data/lists.enc)
+#                      DISPATCH_TOKEN   fine-grained token (this repo, Actions: read & write) baked into the page
+# Needs Settings → Pages → Source: GitHub Actions.
+name: Update lists
+run-name: ${{ github.event_name == 'schedule' && 'Nightly refresh' || format('Update lists ({0})', inputs.action) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [refresh, rebuild, add]
+        default: refresh
+      payload:
+        description: Encrypted list link (sent by the site for "add")
+        required: false
+        default: ''
+  schedule:
+    - cron: '23 16 * * *'   # 16:23 UTC = about 3:23 am in Melbourne
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: update-lists
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Update lists and rebuild the page
+        id: update
+        env:
+          ACTION: ${{ inputs.action || 'refresh' }}
+          ADD_PAYLOAD: ${{ inputs.payload }}
+          PLACES_PASSWORD: ${{ secrets.PLACES_PASSWORD }}
+          DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+        run: node tools/update_lists.js "$ACTION"
+
+      # The site reads these step names to tell you what happened.
+      - name: 'Result: already added'
+        if: steps.update.outputs.result == 'duplicate'
+        run: echo "That list is already added; nothing changed."
+      - name: 'Result: blocked'
+        if: failure() && steps.update.outputs.result == 'blocked'
+        run: echo "Google blocked the request."
+
+      - name: Commit the encrypted page and lists
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html data/lists.enc
+          git commit -m "${{ github.event_name == 'schedule' && 'Nightly refresh of lists' || format('Update lists ({0})', inputs.action) }}"
+          git push
+
+      - name: Prepare the site (index.html only)
+        if: steps.update.outputs.changed == 'true'
+        run: mkdir _site && cp index.html _site/
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.update.outputs.changed == 'true'
+        with:
+          path: _site
+      - name: Deploy to GitHub Pages
+        if: steps.update.outputs.changed == 'true'
+        uses: actions/deploy-pages@v4

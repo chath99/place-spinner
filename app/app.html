@@ -22,6 +22,15 @@
   button:disabled { opacity:.5; cursor:default; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .muted { color:var(--muted); font-size:12px; }
+  #lists { list-style:none; margin:0; padding:0; }
+  #lists li { display:flex; align-items:center; gap:8px; padding:5px 2px; border-bottom:1px solid #f0efeb; }
+  #lists li label { flex:1; display:flex; gap:8px; align-items:center; cursor:pointer; min-width:0; }
+  #lists li .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  #addForm input { flex:1; min-width:0; font:inherit; border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
+  #addStatus { margin-top:8px; font-size:13px; }
+  #addStatus.warn { color:#8a5a00; background:#fff4d6; border-radius:8px; padding:6px 8px; }
+  #addStatus.err { color:#b23a1d; background:#fde2dc; border-radius:8px; padding:6px 8px; }
+  #addStatus.ok { color:#1f6f5c; background:#dff3ee; border-radius:8px; padding:6px 8px; }
 
   /* Slot-machine reel */
   #reel { position:relative; height:calc(var(--row) * 5); overflow:hidden; border-radius:10px; background:#1d1d1f;
@@ -61,8 +70,19 @@
   <aside id="side">
     <div>
       <h1>🎰 Place Spinner</h1>
-      <div class="muted">Spin to pick from <b id="listTitle"></b>.</div>
+      <div class="muted">Spin to pick a place from your Google Maps lists.</div>
     </div>
+
+    <section>
+      <h2>Lists</h2>
+      <ul id="lists"></ul>
+      <form id="addForm" class="row" style="margin-top:10px">
+        <input type="url" id="addLink" placeholder="Paste a Google Maps list link" autocomplete="off" required>
+        <button id="addBtn">Add list</button>
+      </form>
+      <div id="addStatus"></div>
+      <div class="muted" id="updated" style="margin-top:6px"></div>
+    </section>
 
     <section>
       <div id="reel"><div id="strip"></div><div id="band"></div></div>
@@ -98,28 +118,36 @@
 <script>
 (() => {
   // ---------- Data (injected by tools/build.py) ----------
-  const LIST_TITLE = /*__LIST_TITLE__*/"Sample list";
-  // Each place: [name, address, lat, lng, google_cid]
-  const PLACES = /*__PLACES__*/[["Sample place","",-37.8136,144.9631,""]];
+  // Each list: {id, link, title, places: [[name, address, lat, lng, google_cid], ...]}
+  const LISTS = /*__LISTS__*/[{"id":"sample","link":"","title":"Sample list","places":[["Sample place","",-37.8136,144.9631,""]]}];
+  const UPDATED = /*__UPDATED__*/"";
+  // GitHub token (Actions: read & write on this repo only) used to start the update workflow.
+  const GH = { repo: 'chath99/place-spinner', workflow: 'update-lists.yml', token: /*__GH_TOKEN__*/null };
 
   // ---------- State ----------
   // Only the user's tweaks are stored, so rebuilding with an updated list still shows new places.
   const STORE = 'placeSpinner.prefs.v2';
   const $ = id => document.getElementById(id);
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  let prefs = { off: [], removed: [], pins: {} };
+  let prefs = { off: [], removed: [], pins: {}, offLists: [] };
   try { prefs = Object.assign(prefs, JSON.parse(localStorage.getItem(STORE)) || {}); } catch {}
   const savePrefs = () => { try { localStorage.setItem(STORE, JSON.stringify(prefs)); } catch {} };
 
   let places = [];
   function buildPlaces() {
-    const off = new Set(prefs.off), removed = new Set(prefs.removed);
-    places = PLACES.map(([name, address, lat, lng, cid]) => {
-      const id = cid || name;
-      const pin = prefs.pins[id];
-      return { id, name, address, lat: pin ? pin[0] : lat, lng: pin ? pin[1] : lng,
-               url: cid ? `https://maps.google.com/?cid=${cid}` : '', on: !off.has(id) };
-    }).filter(p => !removed.has(p.id));
+    const off = new Set(prefs.off), removed = new Set(prefs.removed), offLists = new Set(prefs.offLists);
+    const seen = new Map();     // a place saved in several lists appears once
+    for (const l of LISTS) {
+      if (offLists.has(l.id)) continue;
+      for (const [name, address, lat, lng, cid] of l.places) {
+        const id = cid || name;
+        if (seen.has(id) || removed.has(id)) continue;
+        const pin = prefs.pins[id];
+        seen.set(id, { id, name, address, lat: pin ? pin[0] : lat, lng: pin ? pin[1] : lng,
+                       url: cid ? `https://maps.google.com/?cid=${cid}` : '', on: !off.has(id) });
+      }
+    }
+    places = [...seen.values()];
   }
   function setOn(p, on) {
     p.on = on;
@@ -277,7 +305,6 @@
   }
 
   // ---------- Wiring ----------
-  $('listTitle').textContent = LIST_TITLE;
   $('spin').onclick = spin;
   $('inView').onchange = () => { if (!spinning) idleReel(); };
   map.on('moveend', () => { if ($('inView').checked && !spinning) idleReel(); });
@@ -285,11 +312,92 @@
   $('allOff').onclick = () => { places.forEach(p => setOn(p, false)); savePrefs(); refresh(); };
   $('reset').onclick = () => {
     if (!confirm('Undo all ticks, removals and moved pins?')) return;
-    prefs = { off: [], removed: [], pins: {} }; savePrefs(); winnerId = null; $('result').innerHTML = '';
-    buildPlaces(); refresh(); fitAll();
+    prefs = { off: [], removed: [], pins: {}, offLists: [] }; savePrefs(); winnerId = null; $('result').innerHTML = '';
+    buildPlaces(); renderLists(); refresh(); fitAll();
   };
 
-  buildPlaces(); refresh(); fitAll();
+  // ---------- Lists ----------
+  function renderLists() {
+    const offLists = new Set(prefs.offLists);
+    $('lists').innerHTML = LISTS.map(l => `<li><label>
+        <input type="checkbox" data-list="${esc(l.id)}" ${offLists.has(l.id) ? '' : 'checked'}>
+        <span class="t" title="${esc(l.title)}">${esc(l.title)}</span></label>
+        <span class="muted">${l.places.length}</span></li>`).join('');
+    if (UPDATED) $('updated').textContent = 'Lists last updated ' + new Date(UPDATED).toLocaleString();
+  }
+  $('lists').addEventListener('change', e => {
+    const id = e.target.dataset.list; if (!id) return;
+    prefs.offLists = prefs.offLists.filter(x => x !== id);
+    if (!e.target.checked) prefs.offLists.push(id);
+    savePrefs(); buildPlaces(); refresh();
+  });
+
+  // ---------- Add a list (starts the GitHub workflow, which fetches the list and redeploys this page) ----------
+  const idFromUrl = u => (u.match(/!2s([A-Za-z0-9_-]{16,})/) || u.match(/placelists\/list\/([A-Za-z0-9_-]{16,})/) || [])[1] || null;
+  const isMapsLink = s => /^https:\/\/(maps\.app\.goo\.gl\/|(www\.)?google\.[a-z.]+\/maps)/.test(s);
+  function status(text, kind = '') { $('addStatus').className = kind; $('addStatus').textContent = text; }
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  async function gh(path, opts = {}) {
+    const r = await fetch(`https://api.github.com/repos/${GH.repo}${path}`, { ...opts, headers: {
+      Accept: 'application/vnd.github+json', Authorization: `Bearer ${GH.token}`, 'X-GitHub-Api-Version': '2022-11-28',
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}) } });
+    if (!r.ok) throw new Error(r.status === 401 ? 'the GitHub token is invalid or expired' : `GitHub said HTTP ${r.status}`);
+    return r.status === 204 ? null : r.json();
+  }
+  async function encryptLink(link) {   // only the workflow (which knows the password) can read the link
+    const raw = Uint8Array.from(atob(sessionStorage.getItem('locked-page-session') || ''), c => c.charCodeAt(0));
+    const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(link)));
+    const b64 = a => btoa(String.fromCharCode(...a));
+    return JSON.stringify({ iv: b64(iv), ct: b64(ct) });
+  }
+  async function findRun(since) {      // fallback when the dispatch response has no run id
+    for (let i = 0; i < 20; i++) {
+      await sleep(3000);
+      const { workflow_runs } = await gh(`/actions/workflows/${GH.workflow}/runs?event=workflow_dispatch&per_page=5`);
+      const run = workflow_runs.find(r => new Date(r.created_at) >= since);
+      if (run) return run.id;
+    }
+    throw new Error('the update did not start');
+  }
+  $('addForm').addEventListener('submit', async e => {
+    e.preventDefault();
+    const link = $('addLink').value.trim();
+    if (!isMapsLink(link)) return status('That doesn’t look like a Google Maps link. In Google Maps, open the list → Share → Copy link.', 'err');
+    const id = idFromUrl(link);
+    const dup = LISTS.find(l => l.link === link || (id && l.id === id));
+    if (dup) return status(`“${dup.title}” is already in your lists, so it wasn’t added again.`, 'warn');
+    if (!GH.token) return status('Adding lists isn’t set up yet: the page was built without a GitHub token.', 'err');
+    $('addBtn').disabled = true;
+    try {
+      status('Starting…');
+      const since = new Date(Date.now() - 10000);
+      const res = await gh(`/actions/workflows/${GH.workflow}/dispatches`, { method: 'POST', body: JSON.stringify({
+        ref: 'main', inputs: { action: 'add', payload: await encryptLink(link) }, return_run_details: true }) });
+      const runId = res?.workflow_run_id || await findRun(since);
+      let run;
+      for (let i = 0; i < 120; i++) {
+        run = await gh(`/actions/runs/${runId}`);
+        if (run.status === 'completed') break;
+        status(run.status === 'queued' ? 'Waiting for GitHub to start…' : 'Fetching the list and rebuilding the page (about a minute)…');
+        await sleep(4000);
+      }
+      if (run.status !== 'completed') throw new Error('it is taking longer than expected; check back in a few minutes');
+      const { jobs } = await gh(`/actions/runs/${runId}/jobs`);
+      const steps = jobs.flatMap(j => j.steps || []);
+      const did = name => steps.some(s => s.name === name && s.conclusion === 'success');
+      if (did('Result: already added')) return status('That list is already in your lists, so it wasn’t added again.', 'warn');
+      if (run.conclusion !== 'success') throw new Error(did('Result: blocked') ? 'Google blocked the request; try again later' : 'the update failed');
+      status('List added! Reloading…', 'ok');
+      await sleep(1500);
+      location.href = location.pathname + '?v=' + Date.now();   // skip the cached copy of the page
+    } catch (err) {
+      status(`Couldn’t add the list: ${err.message}.`, 'err');
+    } finally { $('addBtn').disabled = false; }
+  });
+
+  buildPlaces(); renderLists(); refresh(); fitAll();
 })();
 </script>
 </body>

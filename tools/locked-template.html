@@ -43,18 +43,25 @@
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(IV) }, key, unb64(DATA));
     return new TextDecoder().decode(pt);
   }
-  function show(html) { document.open(); document.write(html); document.close(); }
+  // The unlocked app reads the key from sessionStorage to encrypt links it sends to the update workflow.
+  function show(html, raw) {
+    try { sessionStorage.setItem('locked-page-session', btoa(String.fromCharCode(...raw))); } catch {}
+    document.open(); document.write(html); document.close();
+  }
 
   if (!window.crypto || !crypto.subtle) {
     $('err').textContent = 'This page must be opened over https (or localhost) to decrypt.';
   }
   // Visiting with #lock forgets a remembered key.
-  if (location.hash === '#lock') { try { localStorage.removeItem(KEY_STORE); } catch {} history.replaceState(null, '', location.pathname); }
+  if (location.hash === '#lock') { try { localStorage.removeItem(KEY_STORE); sessionStorage.removeItem('locked-page-session'); } catch {} history.replaceState(null, '', location.pathname); }
 
   (async () => {   // auto-unlock with a remembered key
-    let saved; try { saved = localStorage.getItem(KEY_STORE); } catch {}
+    let saved; try { saved = localStorage.getItem(KEY_STORE) || sessionStorage.getItem('locked-page-session'); } catch {}
     if (!saved) return;
-    try { show(await decrypt(unb64(saved))); } catch { try { localStorage.removeItem(KEY_STORE); } catch {} }
+    // Replacing the document while this page is still loading merges the two pages: wait for load first.
+    if (document.readyState !== 'complete') await new Promise(r => addEventListener('load', r, { once: true }));
+    try { const raw = unb64(saved); show(await decrypt(raw), raw); }
+    catch { try { localStorage.removeItem(KEY_STORE); sessionStorage.removeItem('locked-page-session'); } catch {} }
   })();
 
   $('f').addEventListener('submit', async e => {
@@ -64,7 +71,7 @@
       const raw = await deriveKey($('pw').value);
       const html = await decrypt(raw);
       if ($('remember').checked) { try { localStorage.setItem(KEY_STORE, btoa(String.fromCharCode(...raw))); } catch {} }
-      show(html);
+      show(html, raw);
     } catch {
       $('err').textContent = 'Wrong password.';
       $('go').disabled = false; $('go').textContent = 'Unlock'; $('pw').select();

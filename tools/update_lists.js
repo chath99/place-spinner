@@ -1,0 +1,100 @@
+// Add a Google Maps list, or refresh all lists, then rebuild the encrypted index.html.
+//
+// Usage:
+//   node tools/update_lists.js add       # link from ADD_PAYLOAD (encrypted by the site) or ADD_LINK (plain)
+//   node tools/update_lists.js refresh   # re-fetch every list; rebuild only if something changed
+//   node tools/update_lists.js rebuild   # rebuild from the stored lists without fetching
+//
+// Env:  PLACES_PASSWORD (required)  page password; also encrypts data/lists.enc
+//       DISPATCH_TOKEN  (optional)  GitHub token baked into the encrypted page so the site can add lists
+//       ADD_PAYLOAD / ADD_LINK      the list to add
+//       GITHUB_OUTPUT   (optional)  set by GitHub Actions; receives result=..., changed=...
+//
+// State lives in data/lists.enc: {"lists":[{"id","link","title","places":[[name,address,lat,lng,cid],...]}]},
+// encrypted with the page key. Logs never contain links, titles or place names (the repo is public).
+const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
+const { deriveKey, encrypt, decrypt, newSalt, saltFromPage } = require('./secretbox');
+const { isMapsLink, listIdFromLink, fetchList } = require('./fetch_list_plain');
+const { encryptPage } = require('./encrypt');
+
+const ROOT = path.join(__dirname, '..');
+const STATE = path.join(ROOT, 'data', 'lists.enc');
+const PAGE = path.join(ROOT, 'index.html');
+const BUILD = path.join(ROOT, 'build');
+
+function output(vars) {
+  for (const [k, v] of Object.entries(vars)) {
+    console.log(`${k}=${v}`);
+    if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${v}\n`);
+  }
+}
+
+function extract(raw, tag) {   // raw Google response -> { title, places } via extract_places.py
+  const rawFile = path.join(BUILD, `raw_${tag}.txt`), outFile = path.join(BUILD, `places_${tag}.json`);
+  fs.writeFileSync(rawFile, raw);
+  execFileSync('python3', [path.join(__dirname, 'extract_places.py'), rawFile, outFile], { stdio: ['ignore', 'ignore', 'inherit'] });
+  return JSON.parse(fs.readFileSync(outFile, 'utf8'));
+}
+
+async function main() {
+  const action = process.argv[2];
+  const password = process.env.PLACES_PASSWORD;
+  if (!['add', 'refresh', 'rebuild'].includes(action)) throw new Error('usage: update_lists.js add|refresh|rebuild');
+  if (!password) throw new Error('PLACES_PASSWORD is not set');
+  fs.mkdirSync(BUILD, { recursive: true });
+
+  // One key for everything: the salt comes from the current page (or state file) so it never changes.
+  const stateBox = fs.existsSync(STATE) ? JSON.parse(fs.readFileSync(STATE, 'utf8')) : null;
+  const salt = (fs.existsSync(PAGE) && saltFromPage(fs.readFileSync(PAGE, 'utf8'))) || stateBox?.salt || newSalt();
+  const key = deriveKey(password, salt);
+  let state = { lists: [] };
+  if (stateBox) {
+    try { state = JSON.parse(decrypt(stateBox.salt === salt ? key : deriveKey(password, stateBox.salt), stateBox)); }
+    catch { throw new Error('could not decrypt data/lists.enc: wrong PLACES_PASSWORD?'); }
+  }
+  const before = JSON.stringify(state.lists);
+
+  if (action === 'add') {
+    let link = process.env.ADD_LINK;
+    if (!link && process.env.ADD_PAYLOAD) {
+      try { link = decrypt(key, JSON.parse(process.env.ADD_PAYLOAD)).trim(); }
+      catch { output({ result: 'bad-payload' }); throw new Error('could not decrypt the link sent by the site'); }
+    }
+    if (!isMapsLink(link)) { output({ result: 'invalid-link' }); throw new Error('not a Google Maps link'); }
+    const id = await listIdFromLink(link);
+    const existing = state.lists.find(l => l.id === id);
+    if (existing) { console.log('list is already added; nothing to do'); output({ result: 'duplicate', changed: false }); return; }
+    let raw;
+    try { raw = await fetchList(id); }
+    catch (e) { output({ result: /blocked/.test(e.message) ? 'blocked' : 'fetch-failed', changed: false }); throw e; }
+    const { title, places } = extract(raw, 'new');
+    state.lists.push({ id, link, title, places });
+    console.log(`added a list with ${places.length} places (${state.lists.length} lists total)`);
+  }
+
+  if (action === 'refresh') {
+    let failed = 0;
+    for (const [i, l] of state.lists.entries()) {
+      try {
+        const { title, places } = extract(await fetchList(l.id), i);
+        Object.assign(l, { title, places });
+        console.log(`list ${i + 1}: ${places.length} places`);
+      } catch (e) { failed++; console.log(`list ${i + 1}: kept previous data (${e.message})`); }
+    }
+    if (failed === state.lists.length && failed) { output({ result: 'fetch-failed', changed: false }); throw new Error('could not fetch any list'); }
+  }
+
+  const changed = JSON.stringify(state.lists) !== before;
+  if (action === 'refresh' && !changed) { output({ result: 'unchanged', changed: false }); return; }
+
+  // Build the page and encrypt it, plus the state file, with the same key.
+  const buildInput = path.join(BUILD, 'lists.json');
+  fs.writeFileSync(buildInput, JSON.stringify({ lists: state.lists, updated: new Date().toISOString() }));
+  execFileSync('python3', [path.join(__dirname, 'build.py'), buildInput, path.join(BUILD, 'place-spinner.html')], { stdio: 'inherit' });
+  encryptPage(fs.readFileSync(path.join(BUILD, 'place-spinner.html'), 'utf8'), PAGE, password, salt);
+  fs.mkdirSync(path.dirname(STATE), { recursive: true });
+  fs.writeFileSync(STATE, JSON.stringify({ salt, ...encrypt(key, JSON.stringify(state)) }) + '\n');
+  output({ result: action === 'add' ? 'added' : action === 'refresh' ? 'refreshed' : 'rebuilt', changed: true });
+}
+
+main().catch(e => { console.error('error:', e.message); process.exit(1); });

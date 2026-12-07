@@ -1,14 +1,11 @@
 # Place Spinner
 
-A password-protected page that shows a list of places to eat on a map and spins a slot-machine reel
-of their names to pick one at random.
+A password-protected page that shows places from Google Maps lists on a map and spins a reel of their
+names to pick one at random. New lists can be added from the page; all lists refresh nightly.
 
-`index.html` is encrypted (AES-256-GCM, key derived with PBKDF2-SHA256, 600,000 iterations). The list
-can't be read without the password. The app source (`app/app.html`) and build tools (`tools/`) contain
-no place data.
+Everything with readable data is encrypted: `index.html` (the page) and `data/lists.enc` (the lists),
+with AES-256-GCM and a key derived from the password (PBKDF2-SHA256, 600,000 iterations). The app source
+(`app/app.html`) and tools (`tools/`) contain no place data.
 
-Rebuild from a shared Google Maps list (needs Node with Playwright, and Python 3):
-
-```bash
-PLACES_PASSWORD='your-password' tools/rebuild.sh 'https://maps.app.goo.gl/...'
-```
+The GitHub Actions workflow `update-lists.yml` fetches lists, rebuilds the encrypted page and deploys it
+to GitHub Pages. It needs the repo secrets `PLACES_PASSWORD` and `DISPATCH_TOKEN`.
