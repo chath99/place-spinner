@@ -52,6 +52,20 @@
 
   #result { text-align:center; min-height:48px; }
   #result .name { font-size:18px; font-weight:700; }
+  /* Option toggles: whole row is the tap target, switch on the right */
+  .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .opt { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:48px; padding:8px 12px;
+         border:1px solid var(--line); border-radius:10px; font-size:13px; line-height:1.25; cursor:pointer;
+         user-select:none; -webkit-tap-highlight-color:transparent; }
+  .opt:has(input:checked) { border-color:var(--accent); background:#fff3ee; }
+  .opt input { appearance:none; -webkit-appearance:none; flex:none; position:relative; width:42px; height:26px; margin:0;
+               border-radius:13px; background:#d6d4ce; cursor:pointer; transition:background .2s; }
+  .opt input::after { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%;
+                      background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.3); transition:transform .2s; }
+  .opt input:checked { background:var(--accent); }
+  .opt input:checked::after { transform:translateX(16px); }
+  .opt input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  @media (prefers-reduced-motion: reduce) { .opt input, .opt input::after { transition:none; } }
   a.go { display:inline-block; margin-top:8px; padding:10px 18px; border-radius:8px; background:#1a73e8; color:#fff; font-weight:600; text-decoration:none; }
   a.go:hover { filter:brightness(.95); }
   #list { list-style:none; margin:0; padding:0; max-height:300px; overflow-y:auto; }
@@ -100,9 +114,9 @@
       <div class="row" style="justify-content:center;margin-top:12px">
         <button class="primary" id="spin">Spin!</button>
       </div>
-      <div class="row" style="justify-content:center;margin-top:8px">
-        <label class="muted"><input type="checkbox" id="inView"> Only places in map view</label>
-        <label class="muted"><input type="checkbox" id="removeAfter"> Untick after pick</label>
+      <div class="opts">
+        <label class="opt"><span>Only places in map view</span><input type="checkbox" role="switch" id="inView"></label>
+        <label class="opt"><span>Untick after pick</span><input type="checkbox" role="switch" id="removeAfter"></label>
       </div>
       <div id="result" style="margin-top:8px"></div>
     </section>
@@ -313,7 +327,9 @@
     if ($('removeAfter').checked) { setOn(p, false); savePrefs(); }
     renderList(); renderMarkers();      // leave the reel showing the winner
     focusPlace(p);
-    document.querySelector('#list li.win')?.scrollIntoView({ block: 'nearest' });
+    // Scroll only inside the places list (scrollIntoView would also scroll the page away from the reel)
+    const li = document.querySelector('#list li.win'), list = $('list');
+    if (li) list.scrollTop = li.offsetTop - list.offsetTop - (list.clientHeight - li.offsetHeight) / 2;
   }
 
   // ---------- Wiring ----------
