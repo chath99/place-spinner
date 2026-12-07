@@ -9,3 +9,5 @@ with AES-256-GCM and a key derived from the password (PBKDF2-SHA256, 600,000 ite
 
 The GitHub Actions workflow `update-lists.yml` fetches lists, rebuilds the encrypted page and deploys it
 to GitHub Pages. It needs the repo secrets `PLACES_PASSWORD` and `DISPATCH_TOKEN`.
+
+Full project notes (architecture, setup, decisions, limitations): [docs/PROJECT.md](docs/PROJECT.md).

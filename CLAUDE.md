@@ -4,6 +4,10 @@ A password-protected static page (GitHub Pages) that shows places from one or mo
 on a map and spins a slot-machine reel of their names to pick one at random. Lists can be added from
 the site itself, and every list is re-fetched nightly.
 
+**Read `docs/PROJECT.md` first**: architecture, the Google list endpoint, the site ↔ workflow contract,
+setup, decisions (with rejected alternatives), known limitations and the backlog. Keep it updated
+when something changes.
+
 ## How it fits together
 - `app/app.html` — the app source, with placeholder data only (`/*__LISTS__*/`, `/*__UPDATED__*/`, `/*__GH_TOKEN__*/`).
 - `index.html` — the published page: the built app, encrypted (AES-256-GCM, PBKDF2-SHA256 600k). It holds the

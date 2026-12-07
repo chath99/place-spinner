@@ -1,0 +1,236 @@
+# Place Spinner: project notes
+
+State of the project at the end of the MVP (December 2026), with the decisions behind it, so future
+work can pick up without re-deriving anything. `CLAUDE.md` holds the short working rules; this file
+holds the full picture.
+
+> The repo is public. This file must never contain the page password, share links, list ids, the
+> GitHub token or any place data. Ask the owner for those when needed.
+
+## What it is
+
+A private web page that picks a random place to eat from the owner's Google Maps saved lists.
+
+- **Live at:** https://chath99.github.io/place-spinner/ (GitHub Pages, repo `chath99/place-spinner`).
+- **Password-protected:** the whole page, data included, is encrypted. Visitors see only a password box.
+- **Features:**
+  - Several Google Maps lists, each ticked on or off for the spin. A place in several lists appears once.
+  - Add a list by pasting its share link on the page; delete a list with its ✕ button. Both go
+    through a GitHub Actions workflow and take about a minute.
+  - Every list is re-fetched from Google nightly.
+  - A slot-machine reel of place names that slows to a stop on the winner.
+  - A greyscale OpenStreetMap map with a marker per place. The winner is highlighted and its popup opened.
+  - A result card with the address and an "Open in Google Maps" button: new tab on desktop, same tab
+    on touch devices so the Maps app takes over.
+  - A places list: untick, delete or move (📍) individual places; All / None / Reset.
+  - Options: "Only places in map view" and "Untick after pick".
+  - "Remember on this device" on the password page.
+  - Phone layout: one scrolling column (title, reel, map, lists, places).
+
+## Architecture
+
+```
+Browser (index.html, encrypted)                    GitHub
+┌───────────────────────────────┐                  ┌───────────────────────────────────────┐
+│ password page ─decrypt─► app  │                  │ Actions: update-lists.yml             │
+│                               │ workflow_dispatch│  add / remove / refresh / rebuild     │
+│ Add/Delete list ──────────────┼─────────────────►│  1. decrypt data/lists.enc            │
+│  (payload encrypted with the  │  token baked     │  2. fetch lists from Google           │
+│   page key)                   │  into the page   │  3. build app/app.html + data         │
+│ poll run status ◄─────────────┼──────────────────│  4. encrypt → index.html              │
+│ reload ?v=<time>              │                  │  5. commit index.html + lists.enc     │
+└───────────────────────────────┘                  │  6. deploy index.html to Pages        │
+                                                   │ schedule: nightly refresh             │
+                                                   └───────────────────────────────────────┘
+```
+
+There is no server. GitHub Pages serves one static file, and GitHub Actions is the "backend".
+
+### Files
+
+| Path | Role |
+|---|---|
+| `app/app.html` | App source (HTML/CSS/JS, Leaflet from unpkg). Placeholder data only: `/*__LISTS__*/`, `/*__UPDATED__*/`, `/*__GH_TOKEN__*/`. |
+| `index.html` | The published page: the built app encrypted inside `tools/locked-template.html`. |
+| `data/lists.enc` | Encrypted state, the source of truth: `{"lists":[{"id","link","title","places":[[name,address,lat,lng,cid],...]}]}`. Stored as JSON `{salt, iv, ct}`. |
+| `.github/workflows/update-lists.yml` | The only workflow. Inputs `action` (`refresh`, `rebuild`, `add`, `remove`) and `payload` (encrypted). Nightly cron `23 16 * * *` UTC (about 3:23 am Melbourne). |
+| `tools/update_lists.js` | Orchestrator that the workflow runs: decrypt state → add/remove/refresh → build → encrypt → write. Writes `result=` and `changed=` to `GITHUB_OUTPUT`. |
+| `tools/fetch_list_plain.js` | Resolve a `maps.app.goo.gl` link to a list id; fetch the list data with plain HTTP. |
+| `tools/fetch_list.js` | The same with headless Chromium (Playwright). Fallback only, not used by the workflow. |
+| `tools/extract_places.py` | Raw Google response → `{title, places}`. Converts signed cids to unsigned. |
+| `tools/build.py` | Injects lists, update time and `DISPATCH_TOKEN` into `app/app.html`. Output is plaintext and must stay in `build/`. |
+| `tools/secretbox.js`, `tools/encrypt.js`, `tools/locked-template.html` | Encryption helpers and the password page. |
+| `tools/rebuild.sh` | Runs the orchestrator locally. |
+| `build/`, `_site/` | Git-ignored scratch output. Never commit them. |
+
+### How Google list data is fetched
+
+Google has no API for saved lists, so the app uses the same internal endpoint the Google Maps web page uses:
+
+1. A share link `https://maps.app.goo.gl/<code>` 302-redirects to
+   `https://www.google.com/maps/@/data=...!2s<LIST_ID>!3e3...`. The list id is the `!2s` value.
+2. `GET https://www.google.com/maps/preview/entitylist/getlist?authuser=0&hl=en&gl=us&pb=!1m4!1s<LIST_ID>!2e1!3m1!1e1!2e2!3e2!4i500!16b1`
+   returns `)]}'` followed by JSON. No cookies or login are needed for a shared list.
+3. In that JSON, `data[0][4]` is the list title and `data[0][8]` the entries. For each entry `e`:
+   - name: `e[2]`
+   - address: `e[1][4]`; some entries have none, and then `e[1][2]` (`"Name, address"`) is used
+   - coordinates: lat `e[1][5][2]`, lng `e[1][5][3]`
+   - Google place id (cid): `e[1][6][1]`
+4. **cid gotcha:** Google stores the cid as a *signed* 64-bit number, and about half are negative. Links
+   (`https://maps.google.com/?cid=<cid>`) need the unsigned value (`cid + 2^64`). The extractor
+   converts them, and the app converts again for safety.
+5. `!4i500` is most likely a page size, so a list with more than 500 places probably comes back
+   truncated. This is untested.
+
+### Encryption
+
+- The key is PBKDF2-SHA256 of the password with a random 16-byte salt, 600,000 iterations, 32 bytes;
+  data is encrypted with AES-256-GCM. Node (`secretbox.js`) and the browser (WebCrypto) use the same scheme.
+- The salt never changes between rebuilds: `encrypt.js` and `update_lists.js` reuse the salt from the
+  existing `index.html`. That keeps "Remember on this device" working, because the device stores the
+  derived key, and the key only stays valid while the salt does.
+- `data/lists.enc` uses the same salt and key.
+- On unlock, the password page puts the derived key in `sessionStorage['locked-page-session']`. The app
+  uses it to encrypt the link (for `add`) or the list id (for `remove`) that it sends as the workflow
+  `payload`. The workflow decrypts it with the `PLACES_PASSWORD` secret. This keeps links out of
+  workflow inputs, which can be seen in a public repo.
+- "Remember on this device" stores the derived key in `localStorage`. Visiting `#lock` clears it.
+- Auto-unlock waits for the password page's `load` event before `document.write`. Without that, the
+  app was merged into the half-loaded page and rendered blank (bug fixed in the MVP).
+
+### The site ↔ workflow contract
+
+- The site calls `POST /repos/chath99/place-spinner/actions/workflows/update-lists.yml/dispatches` with
+  `return_run_details: true`, which returns `workflow_run_id`. If that's missing, it finds the newest
+  `workflow_dispatch` run instead.
+- It polls `GET /actions/runs/{id}` every 4 s, then reads `GET /actions/runs/{id}/jobs` and checks
+  which steps **succeeded**:
+  - `Result: already added`: the list was already there (warn, don't reload)
+  - `Result: not found`: deleting a list that is already gone (reload)
+  - `Result: blocked`: Google blocked the fetch (error)
+  - **Renaming these steps breaks the site's messages.**
+- On success it reloads `location.pathname + '?v=' + Date.now()` to bypass Pages' about 10-minute cache.
+  The session key auto-unlocks the reloaded page.
+- Duplicate lists are caught twice: in the browser (same link, or the same id in a full URL) and in the
+  workflow (a different short link that resolves to an existing list id).
+
+### Settings kept in the browser
+
+`localStorage['placeSpinner.prefs.v2']` = `{off, removed, pins, offLists}`, keyed by place id
+(unsigned cid, or name) and list id. It is kept separate from the data, so rebuilds with new places
+show up. The app also accepts old signed-cid keys.
+
+## Setup from scratch
+
+1. Repo public. GitHub Pages on a free plan needs it, and Actions minutes are free for public repos.
+2. Repo secrets (Settings → Secrets and variables → Actions):
+   - `PLACES_PASSWORD`: the page password. It also encrypts `data/lists.enc`.
+   - `DISPATCH_TOKEN`: a fine-grained personal access token for **this repo only**, with
+     **Actions: Read and write** (Metadata read-only is added automatically). It's baked into the
+     encrypted page.
+3. Settings → Pages → Source: **GitHub Actions**. "Deploy from a branch" also works, but it serves the
+     whole repo and deploys twice.
+4. Actions → Update lists → Run workflow → `rebuild`.
+
+## Operating it
+
+| Task | How |
+|---|---|
+| Add or delete a list | From the page. |
+| Refresh now | Actions → Update lists → `refresh`. It rebuilds only if something changed. |
+| Deploy an app change | Push `app/app.html`, then run `rebuild`. Don't commit a locally built `index.html`: it would lack the token. |
+| Rotate the token | Create a new token, update the `DISPATCH_TOKEN` secret, run `rebuild`. |
+| Change the password | **Not supported yet.** `data/lists.enc` is encrypted with the old password, so the workflow would fail to decrypt it. Needs a rekey step (backlog). Changing it also logs out every remembered device. |
+| Local work | `PLACES_PASSWORD=... tools/rebuild.sh rebuild` (add/remove take `ADD_LINK` / `REMOVE_ID`). Needs Node 22 and Python 3. Fetching needs network access to `maps.app.goo.gl` and `www.google.com`. |
+
+## Decisions and why
+
+1. **Static page plus GitHub Actions; no server.** The owner wanted it free and without a backend.
+   Pages serves the file; Actions runs the Node/Python tools on demand and nightly.
+2. **Encrypt the page instead of keeping the repo private.** Free Pages needs a public repo. The whole
+   built page is encrypted client-side, in the spirit of StatiCrypt. Accepted trade-off: anyone can
+   download the ciphertext and guess passwords offline, so the password's strength is the real protection.
+3. **Fetch lists via Google's internal `getlist` endpoint.** There's no official API.
+   - Google Takeout works, but it's manual, and its CSVs have no coordinates.
+   - Geocoding names via Nominatim was tried first and was inaccurate.
+   - The endpoint is unofficial and could change or be blocked at any time.
+4. **GitHub Actions does the fetching, not Cloudflare.**
+   - Tested from a Cloudflare Worker: Google answered with its `/sorry/` CAPTCHA (from Cloudflare's IAD
+     data centre), even with consent cookies. Cloudflare's IP ranges appear heavily flagged.
+   - Tested from a GitHub-hosted runner (Azure, Chicago): plain HTTP and headless Chromium both returned
+     the full list.
+   - We chose not to try to get around Google's CAPTCHA.
+   - Other options considered: a poller on a home computer, a bookmarklet, a manual rebuild.
+5. **The token lives inside the encrypted page, not in a proxy.** The owner explicitly preferred this to
+   a Cloudflare Worker holding the token.
+   - Risk: anyone who unlocks the page can read the token. Its scope is only starting workflows on this
+     repo, so the worst case is unwanted rebuilds or list changes.
+   - The token is set to never expire, by the owner's choice.
+6. **Links and ids are encrypted before going to the workflow,** because workflow inputs and logs are
+   visible in a public repo. The logs print counts only.
+7. **The salt is stable across rebuilds,** so remembered devices stay unlocked after every nightly refresh.
+8. **Each place appears once at display time;** the stored data keeps each list's full contents.
+   - Deleting a list therefore never loses places that another list also has.
+   - A later change was considered: store each place once and show each list's overlap ("48 places ·
+     12 already in other lists"). The owner decided against it, since the reel already shows each place once.
+9. **A reel instead of a wheel.** The owner wanted to see the names spinning. A wheel with 200+ slices
+   can't show labels. The reel uses a quartic ease-out over about 5 s, and the winner is chosen first
+   with `crypto.getRandomValues`.
+10. **Greyscale OSM via CSS** (`.leaflet-tile-pane { filter: grayscale(1) }`). OSM's own servers have no
+    grey style. The filter applies only to tiles, so markers keep their colours. CARTO basemaps and the
+    layer switcher were removed at the owner's request.
+    - Note: OSM tiles need a `Referer` header, so they don't load from a `file://` page, only over http(s).
+11. **Same-tab links on touch devices** (`pointer: coarse`), so iOS and Android hand Google Maps links
+    to the app. Auto-opening when the reel stops was rejected: browsers block navigation that isn't
+    directly triggered by a tap, and the spin takes about 5 s.
+12. **The import UI was removed.** Lists come only from share links through the workflow.
+13. **Phone layout:** `#side { display: contents }` with flex `order`, so the reel and Spin come first and
+    the page scrolls as one column. The winner is scrolled into view inside the places list only;
+    `scrollIntoView` used to scroll the whole page.
+
+## Known limitations and risks
+
+- **Google may block GitHub's runners.** Nightly refreshes keep the old data for any list that fails to
+  fetch. Adding a list fails with "Google blocked the request".
+- **GitHub disables scheduled workflows after 60 days with no repo activity.** Refreshes commit only
+  when data changes, so this can happen. GitHub emails a warning; re-enable the workflow under Actions.
+- **A list with more than 500 places** is probably truncated (see `!4i500` above).
+- **Places without a cid** are keyed by name, so two different places with the same name would merge.
+- **The page is about 70 KB** and grows about 100 bytes per place. Fine for thousands of places.
+- **The owner chose a weak password.** Offline guessing is slowed only by the 600k PBKDF2 iterations.
+- **OSM tile usage policy:** personal, low traffic is fine. Heavy use should switch to a tile provider
+  with a key.
+- **Workflow runs and their (encrypted) inputs are public.** Logs contain no readable data.
+
+## Testing approach
+
+There is no automated test suite yet. Changes were checked with Playwright scripts (Chromium is
+preinstalled in Claude Code cloud sessions):
+
+- Build a test page from a two-list fixture with `DISPATCH_TOKEN=test-token`, encrypt it, and serve it
+  with `page.route()` at an `http://localhost` URL (WebCrypto needs a secure context).
+- Route unpkg to a local `leaflet@1.9.4` from npm, and replace OSM tiles with a generated PNG.
+- Mock `api.github.com` to cover the add, duplicate, delete and failure flows. Check that the payload
+  decrypts with `secretbox.js`.
+- Check that the name in the reel's highlight bar matches the announced winner.
+- Emulate `devices['iPhone 13']` and `devices['Pixel 7']` for the phone layout and link targets.
+- Before committing: `git diff --cached` must contain no place names, links, list ids, password or token.
+
+## Backlog ideas
+
+- A `rekey` action to change the password (decrypt with the old one, re-encrypt with the new one).
+- Turn the Playwright checks into a committed test suite that runs on pull requests.
+- Show list overlap counts (built once, then dropped by the owner; see decision 8).
+- History of past picks, and avoid repeating recent picks.
+- Filters by Google category (cafe, bar…). Categories are in the page's visible text but not yet extracted.
+- "Near me" using browser geolocation.
+- Handle lists with more than 500 places (paging in `getlist`).
+
+## Housekeeping left from the MVP
+
+- The branch `claude/list-overlap-1796627081` (the dropped overlap change) still exists on GitHub.
+  Delete it at github.com/chath99/place-spinner/branches.
+- A Cloudflare API token was created for the abandoned Worker test. Revoke it in Cloudflare, and remove
+  the copy saved in the Claude Code cloud environment's network secrets.
+- The `place-spinner` cloud environment allows `maps.app.goo.gl`, `www.google.com` and `plany.ae`.
+  The last one was only for reading an article and can be removed.
