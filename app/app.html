@@ -61,22 +61,28 @@
   body.picking #map { cursor:crosshair; }
   #banner { position:absolute; z-index:1000; top:10px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:6px 12px; border-radius:8px; display:none; }
   body.picking #banner { display:block; }
+  /* Phones: one scrolling column — title, reel + Spin, map, lists, places — instead of a cramped side panel */
   @media (max-width: 800px) {
-    #app { grid-template-columns:1fr; grid-template-rows:auto 55vh; height:auto; }
-    #side { border-right:none; order:1; }
-    #mapBox { order:0; height:55vh; }
+    #app { display:flex; flex-direction:column; gap:14px; height:auto; padding:14px 12px 24px; }
+    #side { display:contents; }
+    #hdr { order:0; } #reelSec { order:1; } #mapBox { order:2; height:42vh; min-height:260px; border-radius:10px; overflow:hidden; border:1px solid var(--line); }
+    #listsSec { order:3; } #placesSec { order:4; }
+    section { background:var(--panel); }
+    #addForm input { font-size:16px; }   /* iOS zooms into inputs under 16px */
+    button.primary { width:100%; padding:14px; }
+    #list { max-height:50vh; }
   }
 </style>
 </head>
 <body>
 <div id="app">
   <aside id="side">
-    <div>
+    <div id="hdr">
       <h1>🎰 Place Spinner</h1>
       <div class="muted">Spin to pick a place from your Google Maps lists.</div>
     </div>
 
-    <section>
+    <section id="listsSec">
       <h2>Lists</h2>
       <ul id="lists"></ul>
       <form id="addForm" class="row" style="margin-top:10px">
@@ -87,7 +93,7 @@
       <div class="muted" id="updated" style="margin-top:6px"></div>
     </section>
 
-    <section>
+    <section id="reelSec">
       <div id="reel"><div id="strip"></div><div id="band"></div></div>
       <div class="row" style="justify-content:center;margin-top:12px">
         <button class="primary" id="spin">Spin!</button>
@@ -99,7 +105,7 @@
       <div id="result" style="margin-top:8px"></div>
     </section>
 
-    <section>
+    <section id="placesSec">
       <div class="row" style="justify-content:space-between">
         <h2 style="margin:0">Places <span id="count" class="muted"></span></h2>
         <div class="row">
