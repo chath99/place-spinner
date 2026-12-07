@@ -33,7 +33,7 @@ def extract(data):
                 cid = str(int(cid) + 2**64)
             places.append([name, address, round(lat, 6), round(lng, 6), cid])
         except (IndexError, TypeError) as ex:
-            print(f"skipped an entry ({ex}): {str(entry)[:120]}", file=sys.stderr)
+            print(f"skipped an entry ({ex})", file=sys.stderr)   # no entry contents: workflow logs are public
     return title, places
 
 

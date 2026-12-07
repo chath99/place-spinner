@@ -18,6 +18,8 @@ A private web page that picks a random place to eat from the owner's Google Maps
   - Add a list by pasting its share link on the page; delete a list with its ✕ button. Both go
     through a GitHub Actions workflow and take about a minute.
   - Every list is re-fetched from Google nightly.
+  - Only food and drink places are shown. Each place's Google category is looked up, and places that
+    aren't restaurants, cafés, bars, bakeries and the like are left out of the page when it's built.
   - A slot-machine reel of place names that slows to a stop on the winner.
   - A greyscale OpenStreetMap map with a marker per place. The winner is highlighted and its popup opened.
   - A result card with the address and an "Open in Google Maps" button: new tab on desktop, same tab
@@ -52,13 +54,13 @@ There is no server. GitHub Pages serves one static file, and GitHub Actions is t
 |---|---|
 | `app/app.html` | App source (HTML/CSS/JS, Leaflet from unpkg). Placeholder data only: `/*__LISTS__*/`, `/*__UPDATED__*/`, `/*__GH_TOKEN__*/`. |
 | `index.html` | The published page: the built app encrypted inside `tools/locked-template.html`. |
-| `data/lists.enc` | Encrypted state, the source of truth: `{"lists":[{"id","link","title","places":[[name,address,lat,lng,cid],...]}]}`. Stored as JSON `{salt, iv, ct}`. |
+| `data/lists.enc` | Encrypted state, the source of truth: `{"lists":[{"id","link","title","places":[[name,address,lat,lng,cid,category],...]}]}`. `category` is Google's categories joined with `", "` (`""` if none; missing if not looked up yet). Every place is kept here, food or not. Stored as JSON `{salt, iv, ct}`. |
 | `.github/workflows/update-lists.yml` | The only workflow. Inputs `action` (`refresh`, `rebuild`, `add`, `remove`) and `payload` (encrypted). Nightly cron `23 16 * * *` UTC (about 3:23 am Melbourne). |
-| `tools/update_lists.js` | Orchestrator that the workflow runs: decrypt state → add/remove/refresh → build → encrypt → write. Writes `result=` and `changed=` to `GITHUB_OUTPUT`. |
-| `tools/fetch_list_plain.js` | Resolve a `maps.app.goo.gl` link to a list id; fetch the list data with plain HTTP. |
+| `tools/update_lists.js` | Orchestrator that the workflow runs: decrypt state → add/remove/refresh → look up missing categories → build → encrypt → write. Writes `result=` and `changed=` to `GITHUB_OUTPUT`. |
+| `tools/fetch_list_plain.js` | Resolve a `maps.app.goo.gl` link to a list id; fetch the list data, and a place's categories, with plain HTTP. |
 | `tools/fetch_list.js` | The same with headless Chromium (Playwright). Fallback only, not used by the workflow. |
 | `tools/extract_places.py` | Raw Google response → `{title, places}`. Converts signed cids to unsigned. |
-| `tools/build.py` | Injects lists, update time and `DISPATCH_TOKEN` into `app/app.html`. Output is plaintext and must stay in `build/`. |
+| `tools/build.py` | Leaves out places that aren't food or drink (`is_food`), then injects lists, update time and `DISPATCH_TOKEN` into `app/app.html`. Output is plaintext and must stay in `build/`. |
 | `tools/secretbox.js`, `tools/encrypt.js`, `tools/locked-template.html` | Encryption helpers and the password page. |
 | `tools/rebuild.sh` | Runs the orchestrator locally. |
 | `build/`, `_site/` | Git-ignored scratch output. Never commit them. |
@@ -81,6 +83,26 @@ Google has no API for saved lists, so the app uses the same internal endpoint th
    converts them, and the app converts again for safety.
 5. `!4i500` is most likely a page size, so a list with more than 500 places probably comes back
    truncated. This is untested.
+
+### Place categories (food and drink filter)
+
+The list data has **no categories** (checked: each entry is name, address, coordinates, cid, the date it was
+saved and who saved it). They come from a second request per place, the one the Maps page makes when you
+open a place:
+
+1. `GET https://www.google.com/maps/preview/place?authuser=0&hl=en&gl=us&pb=!1m14!1s0x0:0x<CID_HEX>!3m12!1m3!1d2.6E7!2d-95.677068!3d37.0625!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1`
+   where `<CID_HEX>` is the unsigned cid in hex. It returns `)]}'` + JSON; no cookies needed.
+   (Found by recording the requests headless Chromium makes for `maps?cid=...`; a shorter `pb` gives HTTP 400.)
+2. `data[6][13]` is the category list, e.g. `["Cafe","Breakfast restaurant","Coffee shop","Store"]`.
+   It's missing for some places (stored as `""`).
+3. `update_lists.js` reuses categories already stored for a cid (across all lists), and looks up only
+   places without one: at most 150 per `add` (the site waits up to 8 minutes) and 500 per `refresh`,
+   500 ms apart. Leftovers are looked up on later refreshes. A CAPTCHA stops lookups for that run.
+   `CATEGORY_LOOKUPS` overrides the cap.
+4. `build.py` keeps a place if **any** of its categories matches the `FOOD` pattern and not `NOT_FOOD`
+   (supermarkets, grocers, bottle shops, suppliers…). Places with no category are kept, so a failed
+   lookup never hides a restaurant. To change what counts as food, edit those two patterns and run `rebuild`:
+   no re-fetching is needed, because every place and its category stays in `data/lists.enc`.
 
 ### Encryption
 
@@ -171,8 +193,11 @@ show up. The app also accepts old signed-cid keys.
 7. **The salt is stable across rebuilds,** so remembered devices stay unlocked after every nightly refresh.
 8. **Each place appears once at display time;** the stored data keeps each list's full contents.
    - Deleting a list therefore never loses places that another list also has.
-   - A later change was considered: store each place once and show each list's overlap ("48 places ·
-     12 already in other lists"). The owner decided against it, since the reel already shows each place once.
+   - The page (not the stored data) holds each place once: `build.py` `merge()` injects `LISTS`
+     (`{id, link, title, count, dupes}`) and `PLACES` (`[name, address, lat, lng, cid, [list indexes]]`).
+     The Lists section shows each list's overlap ("48 places · 12 already in other lists"), and adding a
+     list reports how many places were new. First dropped, then merged into main as PR #2 (December 2026).
+     Counts are after the food filter.
 9. **A reel instead of a wheel.** The owner wanted to see the names spinning. A wheel with 200+ slices
    can't show labels. The reel uses a quartic ease-out over about 5 s, and the winner is chosen first
    with `crypto.getRandomValues`.
@@ -184,7 +209,13 @@ show up. The app also accepts old signed-cid keys.
     to the app. Auto-opening when the reel stops was rejected: browsers block navigation that isn't
     directly triggered by a tap, and the spin takes about 5 s.
 12. **The import UI was removed.** Lists come only from share links through the workflow.
-13. **Phone layout:** `#side { display: contents }` with flex `order`, so the reel and Spin come first and
+13. **Food and drink only, decided at build time (December 2026).** The owner wanted non-food places
+    gone for good rather than behind a toggle. They're dropped by `build.py`, not deleted from the state,
+    so the rule can be changed without re-fetching. Included: restaurants, cafés, bars and pubs, wineries
+    and breweries, bakeries, dessert and ice cream shops, food courts. Excluded: supermarkets and grocers.
+    Categories are Google's own; OpenStreetMap matching (by name and coordinates) was the fallback idea
+    and wasn't needed.
+14. **Phone layout:** `#side { display: contents }` with flex `order`, so the reel and Spin come first and
     the page scrolls as one column. The winner is scrolled into view inside the places list only;
     `scrollIntoView` used to scroll the whole page.
 
@@ -195,6 +226,10 @@ show up. The app also accepts old signed-cid keys.
 - **GitHub disables scheduled workflows after 60 days with no repo activity.** Refreshes commit only
   when data changes, so this can happen. GitHub emails a warning; re-enable the workflow under Actions.
 - **A list with more than 500 places** is probably truncated (see `!4i500` above).
+- **Category lookups add one request per new place.** That's more traffic to Google than before, so a
+  block is somewhat more likely; lookups stop for the run if Google asks for a CAPTCHA, and the places
+  stay visible as "unknown". Places with categories that match nothing in `FOOD` (an unusual cuisine
+  name, say) are dropped: check `FOOD` if a known restaurant goes missing.
 - **Places without a cid** are keyed by name, so two different places with the same name would merge.
 - **The page is about 70 KB** and grows about 100 bytes per place. Fine for thousands of places.
 - **The owner chose a weak password.** Offline guessing is slowed only by the 600k PBKDF2 iterations.
@@ -220,16 +255,16 @@ preinstalled in Claude Code cloud sessions):
 
 - A `rekey` action to change the password (decrypt with the old one, re-encrypt with the new one).
 - Turn the Playwright checks into a committed test suite that runs on pull requests.
-- Show list overlap counts (built once, then dropped by the owner; see decision 8).
 - History of past picks, and avoid repeating recent picks.
-- Filters by Google category (cafe, bar…). Categories are in the page's visible text but not yet extracted.
+- Filters by Google category in the app (cafe, bar…). Categories are now stored in `data/lists.enc`;
+  `build.py` strips them before injecting, so they'd need to be passed through.
 - "Near me" using browser geolocation.
 - Handle lists with more than 500 places (paging in `getlist`).
 
 ## Housekeeping left from the MVP
 
-- The branch `claude/list-overlap-1796627081` (the dropped overlap change) still exists on GitHub.
-  Delete it at github.com/chath99/place-spinner/branches.
+- The branch `claude/list-overlap-1796627081` (the overlap change, now merged as PR #2) still exists on
+  GitHub. Delete it at github.com/chath99/place-spinner/branches.
 - A Cloudflare API token was created for the abandoned Worker test. Revoke it in Cloudflare, and remove
   the copy saved in the Claude Code cloud environment's network secrets.
 - The `place-spinner` cloud environment allows `maps.app.goo.gl`, `www.google.com` and `plany.ae`.

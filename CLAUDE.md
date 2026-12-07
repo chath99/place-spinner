@@ -2,7 +2,8 @@
 
 A password-protected static page (GitHub Pages) that shows places from one or more Google Maps lists
 on a map and spins a slot-machine reel of their names to pick one at random. Lists can be added from
-the site itself, and every list is re-fetched nightly.
+the site itself, and every list is re-fetched nightly. Only food and drink places are shown: each place's
+Google category is looked up and `tools/build.py` leaves the rest out (they stay in `data/lists.enc`).
 
 **Read `docs/PROJECT.md` first**: architecture, the Google list endpoint, the site ↔ workflow contract,
 setup, decisions (with rejected alternatives), known limitations and the backlog. Keep it updated
@@ -12,7 +13,7 @@ when something changes.
 - `app/app.html` — the app source, with placeholder data only (`/*__LISTS__*/`, `/*__UPDATED__*/`, `/*__GH_TOKEN__*/`).
 - `index.html` — the published page: the built app, encrypted (AES-256-GCM, PBKDF2-SHA256 600k). It holds the
   lists and the GitHub token. Its salt never changes between rebuilds, so "Remember on this device" keeps working.
-- `data/lists.enc` — encrypted state: every list's link, id, title and places. The source of truth for rebuilds.
+- `data/lists.enc` — encrypted state: every list's link, id, title and places (with Google categories). The source of truth for rebuilds.
 - `.github/workflows/update-lists.yml` — `add` (started by the site with an encrypted link), `remove` (started by
   the site with an encrypted list id), `refresh`
   (nightly at 16:23 UTC, and manual), `rebuild` (no fetching). Commits `index.html` + `data/lists.enc`, then
@@ -22,10 +23,11 @@ when something changes.
 
 ## Tools
 - `tools/update_lists.js add|remove|refresh|rebuild` — the orchestrator (the workflow runs this).
-- `tools/fetch_list_plain.js` — resolve a share link and fetch Google's list data with plain HTTP.
+- `tools/fetch_list_plain.js` — resolve a share link and fetch Google's list data, and place categories, with plain HTTP.
 - `tools/fetch_list.js` — the same with headless Chromium (fallback; not used by the workflow).
 - `tools/extract_places.py` — raw response → `{"title", "places": [[name, address, lat, lng, cid], ...]}`.
-- `tools/build.py` — injects lists (+ `DISPATCH_TOKEN`) into `app/app.html` (unencrypted output, build/ only).
+- `tools/build.py` — drops non-food places (`FOOD` / `NOT_FOOD` patterns), injects lists (+ `DISPATCH_TOKEN`)
+  into `app/app.html` (unencrypted output, build/ only).
 - `tools/secretbox.js`, `tools/encrypt.js`, `tools/locked-template.html` — encryption and the password page.
 - `tools/rebuild.sh` — run the orchestrator locally.
 
