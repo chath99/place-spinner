@@ -428,7 +428,7 @@
     if (!GH.token) return status('Adding lists isn’t set up yet: the page was built without a GitHub token.', 'err');
     setBusy(true); status('Starting…');
     try {
-      const did = await runWorkflow('add', link, 'Fetching the list and rebuilding the page (about a minute)…');
+      const did = await runWorkflow('add', link, 'Fetching the list and its places’ categories, then rebuilding the page (a few minutes)…');
       if (did('Result: already added')) return status('That list is already in your lists, so it wasn’t added again.', 'warn');
       await reloadFresh('List added! Reloading…');
     } catch (err) {
