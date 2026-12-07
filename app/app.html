@@ -27,6 +27,7 @@
   #lists { list-style:none; margin:0; padding:0; }
   #lists li { display:flex; align-items:center; gap:8px; padding:5px 2px; border-bottom:1px solid #f0efeb; }
   #lists li label { flex:1; display:flex; gap:8px; align-items:center; cursor:pointer; min-width:0; }
+  #lists li .lt { display:flex; flex-direction:column; min-width:0; }
   #lists li .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
   #lists li .del { padding:2px 7px; font-size:12px; }
   #addForm input { flex:1; min-width:0; font:inherit; border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
@@ -143,8 +144,10 @@
 <script>
 (() => {
   // ---------- Data (injected by tools/build.py) ----------
-  // Each list: {id, link, title, places: [[name, address, lat, lng, google_cid], ...]}
-  const LISTS = /*__LISTS__*/[{"id":"sample","link":"","title":"Sample list","places":[["Sample place","",-37.8136,144.9631,""]]}];
+  // Lists: {id, link, title, count, dupes}. dupes = places already in an earlier list (stored only once).
+  const LISTS = /*__LISTS__*/[{"id":"sample","link":"","title":"Sample list","count":1,"dupes":0}];
+  // Each place once: [name, address, lat, lng, google_cid, [indexes of the lists it is in]]
+  const PLACES = /*__PLACES__*/[["Sample place","",-37.8136,144.9631,"",[0]]];
   const UPDATED = /*__UPDATED__*/"";
   // GitHub token (Actions: read & write on this repo only) used to start the update workflow.
   const GH = { repo: 'chath99/place-spinner', workflow: 'update-lists.yml', token: /*__GH_TOKEN__*/null };
@@ -163,17 +166,15 @@
   const unsignedCid = c => (c && c[0] === '-') ? (BigInt(c) + (1n << 64n)).toString() : c;
   function buildPlaces() {
     const off = new Set(prefs.off), removed = new Set(prefs.removed), offLists = new Set(prefs.offLists);
-    const seen = new Map();     // a place saved in several lists appears once
-    for (const l of LISTS) {
-      if (offLists.has(l.id)) continue;
-      for (const [name, address, lat, lng, rawCid] of l.places) {
-        const cid = unsignedCid(rawCid), id = cid || name;
-        const was = rawCid && rawCid !== cid ? rawCid : id;   // saved settings may use the old signed id
-        if (seen.has(id) || removed.has(id) || removed.has(was)) continue;
-        const pin = prefs.pins[id] || prefs.pins[was];
-        seen.set(id, { id, was, name, address, lat: pin ? pin[0] : lat, lng: pin ? pin[1] : lng,
-                       url: cid ? `https://maps.google.com/?cid=${cid}` : '', on: !(off.has(id) || off.has(was)) });
-      }
+    const seen = new Map();
+    for (const [name, address, lat, lng, rawCid, inLists] of PLACES) {
+      if (inLists.every(i => offLists.has(LISTS[i].id))) continue;   // none of its lists is ticked
+      const cid = unsignedCid(rawCid), id = cid || name;
+      const was = rawCid && rawCid !== cid ? rawCid : id;   // saved settings may use the old signed id
+      if (seen.has(id) || removed.has(id) || removed.has(was)) continue;
+      const pin = prefs.pins[id] || prefs.pins[was];
+      seen.set(id, { id, was, name, address, lat: pin ? pin[0] : lat, lng: pin ? pin[1] : lng,
+                     url: cid ? `https://maps.google.com/?cid=${cid}` : '', on: !(off.has(id) || off.has(was)) });
     }
     places = [...seen.values()];
   }
@@ -349,8 +350,8 @@
     const offLists = new Set(prefs.offLists);
     $('lists').innerHTML = LISTS.map(l => `<li><label>
         <input type="checkbox" data-list="${esc(l.id)}" ${offLists.has(l.id) ? '' : 'checked'}>
-        <span class="t" title="${esc(l.title)}">${esc(l.title)}</span></label>
-        <span class="muted">${l.places.length}</span>
+        <span class="lt"><span class="t" title="${esc(l.title)}">${esc(l.title)}</span>
+        <span class="muted">${l.count} places${l.dupes ? ` · ${l.dupes} already in other lists` : ''}</span></span></label>
         <button class="del" data-del="${esc(l.id)}" title="Delete this list" aria-label="Delete ${esc(l.title)}">✕</button></li>`).join('');
     if (UPDATED) $('updated').textContent = 'Lists last updated ' + new Date(UPDATED).toLocaleString();
   }
@@ -430,6 +431,7 @@
     try {
       const did = await runWorkflow('add', link, 'Fetching the list and rebuilding the page (about a minute)…');
       if (did('Result: already added')) return status('That list is already in your lists, so it wasn’t added again.', 'warn');
+      try { sessionStorage.setItem('placeSpinner.added', link); } catch {}
       await reloadFresh('List added! Reloading…');
     } catch (err) {
       status(`Couldn’t add the list: ${err.message}.`, 'err');
@@ -440,7 +442,7 @@
     const id = e.target.dataset.del; if (!id || busy) return;
     const l = LISTS.find(x => x.id === id);
     if (!GH.token) return status('Deleting lists isn’t set up yet: the page was built without a GitHub token.', 'err');
-    if (!confirm(`Delete “${l.title}” (${l.places.length} places) from the spinner?\n\nThis doesn’t change the list in Google Maps.`)) return;
+    if (!confirm(`Delete “${l.title}” (${l.count} places) from the spinner?\n\nThis doesn’t change the list in Google Maps.`)) return;
     setBusy(true); status('Starting…');
     try {
       const did = await runWorkflow('remove', id, 'Removing the list and rebuilding the page (about a minute)…');
@@ -452,6 +454,13 @@
   });
 
   buildPlaces(); renderLists(); refresh(); fitAll();
+  try {   // after adding a list, report what it brought in
+    const added = sessionStorage.getItem('placeSpinner.added');
+    sessionStorage.removeItem('placeSpinner.added');
+    const l = added && LISTS.find(x => x.link === added);
+    if (l) status(`Added “${l.title}”: ${l.count - l.dupes} new places` +
+      (l.dupes ? `, ${l.dupes} were already in your other lists and weren’t added again.` : '.'), 'ok');
+  } catch {}
 })();
 </script>
 </body>
