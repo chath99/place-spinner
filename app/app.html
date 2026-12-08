@@ -5,89 +5,164 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Place Spinner</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,600..900&family=Inter:wght@400;500;600;700&display=swap">
 <style>
-  :root { --bg:#f6f5f2; --panel:#fff; --ink:#1d1d1f; --muted:#6b6b70; --line:#e4e2dd; --accent:#e4572e; --row:46px; }
-  * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; font:14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
-  #app { display:grid; grid-template-columns: 380px 1fr; height:100vh; }
-  #side { overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:16px; display:flex; flex-direction:column; gap:16px; }
+  /* VOICE  everyday, a little playful: deciding where to eat
+     IDEA   a diner slot machine: red cabinet, marquee bulbs, names printed on a light reel drum
+     PICTURE the reel cabinet, top of the panel (phone: top of the screen)
+     COLOUR tomato red cabinet, mustard bulbs and Spin button, ink on white; at night the same on near-black
+     TYPE   Archivo (expanded, heavy) for the wordmark, reel and winner; Inter for everything else
+     LAYOUT laptop: 400px panel (title, machine, result, places, lists) beside the map; phone: one column */
+  :root { color-scheme:light dark;
+    --bg:#ffffff; --panel:#ffffff; --soft:#f6f2ee; --ink:#1c1614; --muted:#6f6560; --line:#ebe4de;
+    --red:#e23d2b; --red-dark:#a8261a; --red-soft:#fdebe7; --mustard:#ffc21a; --mustard-dark:#c68f00;
+    --drum:#fffaf1; --drum-ink:#231a16; --go:#1c1614; --go-ink:#fff; --row:46px;
+    --ok:#1f6f5c; --ok-bg:#dff3ee; --warn:#7a5000; --warn-bg:#fff1cc; --err:#b23a1d; --err-bg:#fde2dc;
+    --display:"Archivo", system-ui, sans-serif; --text:"Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  @media (prefers-color-scheme: dark) { :root {
+    --bg:#141011; --panel:#141011; --soft:#211a1a; --ink:#f4ede9; --muted:#a89993; --line:#2f2626;
+    --red:#e8473a; --red-dark:#8e1f16; --red-soft:#3a1d19; --drum:#efe5d6; --drum-ink:#231a16;
+    --go:#f4ede9; --go-ink:#141011;
+    --ok:#8fd9c0; --ok-bg:#173229; --warn:#ffd77a; --warn-bg:#3a2e10; --err:#ff9d85; --err-bg:#3d1a13; } }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; font:15px/1.45 var(--text); color:var(--ink); background:var(--bg); }
+  #app { display:grid; grid-template-columns:400px minmax(0,1fr); height:100vh; height:100dvh; }
+  #side { overflow-y:auto; background:var(--panel); border-right:1px solid var(--line); padding:20px 20px 28px;
+          display:flex; flex-direction:column; gap:22px; min-width:0; }
   #map { height:100%; background:#e8e8e6; }
   /* grey basemap: only the tiles are filtered, so markers and popups keep their colours */
   #map .leaflet-tile-pane { filter:grayscale(1) contrast(.9) brightness(1.04); }
-  h1 { font-size:20px; margin:0; }
-  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; }
-  section { border:1px solid var(--line); border-radius:10px; padding:12px; }
-  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:8px; padding:6px 10px; cursor:pointer; }
-  button:hover { background:#f1f0ec; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; padding:10px 28px; font-size:16px; }
-  button.primary:hover { filter:brightness(.95); }
+  @media (prefers-color-scheme: dark) {
+    #map { background:#1b1717; }
+    #map .leaflet-tile-pane { filter:grayscale(1) invert(1) brightness(.82) contrast(.92); }
+    .leaflet-popup-content-wrapper, .leaflet-popup-tip, .leaflet-tooltip { background:#231c1c; color:var(--ink); border-color:#231c1c; }
+    .leaflet-tooltip-top:before { border-top-color:#231c1c; }
+    .leaflet-bar a { background:#231c1c; color:var(--ink); border-color:var(--line); }
+    .leaflet-bar a:hover { background:#2f2626; }
+    .leaflet-control-attribution { background:rgba(20,16,17,.8) !important; color:var(--muted); }
+    .leaflet-container a { color:#ffb59e; }
+  }
+  h1 { font:800 30px/1.05 var(--display); font-stretch:115%; letter-spacing:-.02em; margin:0; }
+  h1 span { color:var(--red); }
+  h2 { font-size:16px; font-weight:700; margin:0; }
+  .sub { color:var(--muted); font-size:14px; margin-top:4px; }
+  button { font:inherit; font-size:14px; color:var(--ink); border:1px solid var(--line); background:var(--panel); border-radius:9px; padding:7px 12px; cursor:pointer; }
+  button:hover { background:var(--soft); }
+  button:focus-visible, a:focus-visible, input:focus-visible { outline:2px solid var(--red); outline-offset:2px; }
   button:disabled { opacity:.5; cursor:default; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  .muted { color:var(--muted); font-size:12px; }
-  #lists { list-style:none; margin:0; padding:0; }
-  #lists li { display:flex; align-items:center; gap:8px; padding:5px 2px; border-bottom:1px solid #f0efeb; }
-  #lists li label { flex:1; display:flex; gap:8px; align-items:center; cursor:pointer; min-width:0; }
-  #lists li .lt { display:flex; flex-direction:column; min-width:0; }
-  #lists li .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
-  #lists li .del { padding:2px 7px; font-size:12px; }
-  #addForm input { flex:1; min-width:0; font:inherit; border:1px solid var(--line); border-radius:8px; padding:6px 8px; }
-  #addStatus { margin-top:8px; font-size:13px; }
-  #addStatus.warn { color:#8a5a00; background:#fff4d6; border-radius:8px; padding:6px 8px; }
-  #addStatus.err { color:#b23a1d; background:#fde2dc; border-radius:8px; padding:6px 8px; }
-  #addStatus.ok { color:#1f6f5c; background:#dff3ee; border-radius:8px; padding:6px 8px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+  input[type=checkbox]:not([role=switch]) { accent-color:var(--red); width:17px; height:17px; margin:0; flex:none; }
 
-  /* Slot-machine reel */
-  #reel { position:relative; height:calc(var(--row) * 5); overflow:hidden; border-radius:10px; background:#1d1d1f;
-          -webkit-mask-image:linear-gradient(transparent, #000 28%, #000 72%, transparent);
-                  mask-image:linear-gradient(transparent, #000 28%, #000 72%, transparent); }
+  /* ---- The machine ---- */
+  .cabinet { position:relative; background:var(--red); border-radius:20px; padding:12px 16px;
+             box-shadow:inset 0 -6px 0 var(--red-dark), inset 0 2px 0 rgba(255,255,255,.25); }
+  .bulbs { display:flex; justify-content:space-between; padding:0 6px; height:12px; align-items:center; }
+  .bulbs i { width:9px; height:9px; border-radius:50%; background:#ffe9a6; box-shadow:0 0 0 2px rgba(0,0,0,.12); opacity:.55; }
+  .bulbs.top { margin-bottom:10px; } .bulbs.bottom { margin-top:10px; }
+  .cabinet.spinning .bulbs i { animation:chase .5s steps(1) infinite; }
+  .cabinet.spinning .bulbs i:nth-child(odd) { animation-delay:.25s; }
+  .cabinet.won .bulbs i { animation:flash .3s steps(1) 6; }
+  @keyframes chase { 0% { opacity:1; background:var(--mustard); } 50% { opacity:.45; background:#ffe9a6; } }
+  @keyframes flash { 0% { opacity:1; background:var(--mustard); } 50% { opacity:.3; } }
+  #reel { position:relative; height:calc(var(--row) * 5); overflow:hidden; border-radius:10px; background:var(--drum);
+          box-shadow:inset 0 0 0 3px var(--red-dark); }
+  /* drum shading: the reel curves away at the top and bottom */
+  #reel::after { content:''; position:absolute; inset:0; z-index:2; pointer-events:none; border-radius:10px;
+                 background:linear-gradient(rgba(40,12,8,.55), rgba(40,12,8,0) 34%, rgba(40,12,8,0) 66%, rgba(40,12,8,.55)); }
   #strip { position:absolute; left:0; right:0; top:0; z-index:1; will-change:transform; }
-  #strip div { height:var(--row); line-height:var(--row); padding:0 18px; text-align:center; color:#f3f1ec; font-size:17px; font-weight:600;
+  #strip div { height:var(--row); line-height:var(--row); padding:0 26px; text-align:center; color:var(--drum-ink);
+               font:700 19px/var(--row) var(--display); font-stretch:105%; letter-spacing:-.01em;
                white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #strip div.win { color:#fff; }
-  #band { position:absolute; left:6px; right:6px; top:calc(var(--row) * 2); height:var(--row); border-radius:8px;
-          border:2px solid var(--accent); background:rgba(228,87,46,.18); pointer-events:none; z-index:0; transition:background .3s; }
-  #band::before, #band::after { content:''; position:absolute; top:50%; transform:translateY(-50%); border:8px solid transparent; }
-  #band::before { left:-2px; border-left-color:var(--accent); }
-  #band::after { right:-2px; border-right-color:var(--accent); }
-  #reel.done #band { background:var(--accent); }
+  #strip div.win { color:#000; }
+  /* payline across the middle row, with pointers on the cabinet sides */
+  #band { position:absolute; left:0; right:0; top:calc(var(--row) * 2); height:var(--row); z-index:0; pointer-events:none;
+          border-block:2px solid var(--red); background:rgba(226,61,43,.07); transition:background .25s; }
+  #reel.done #band { background:var(--mustard); border-color:var(--mustard-dark); }
+  .pointer { position:absolute; top:calc(12px + 12px + 10px + var(--row) * 2.5); transform:translateY(-50%); width:0; height:0;
+             border:10px solid transparent; z-index:3; }
+  .pointer.l { left:2px; border-left-color:var(--mustard); }
+  .pointer.r { right:2px; border-right-color:var(--mustard); }
+  #spin { display:block; width:100%; margin-top:14px; padding:14px; border:0; border-radius:14px; background:var(--mustard); color:#1c1614;
+          font:800 22px/1 var(--display); font-stretch:120%; letter-spacing:.01em; box-shadow:0 5px 0 var(--mustard-dark);
+          transition:transform .06s, box-shadow .06s; -webkit-tap-highlight-color:transparent; }
+  #spin:hover { background:#ffcb3d; }
+  #spin:active:not(:disabled) { transform:translateY(4px); box-shadow:0 1px 0 var(--mustard-dark); }
+  #spin:disabled { opacity:1; cursor:default; }
 
-  #result { text-align:center; min-height:48px; }
-  #result .name { font-size:18px; font-weight:700; }
   /* Option toggles: whole row is the tap target, switch on the right */
-  .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .opts { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:12px; }
   .opt { display:flex; align-items:center; justify-content:space-between; gap:10px; min-height:48px; padding:8px 12px;
-         border:1px solid var(--line); border-radius:10px; font-size:13px; line-height:1.25; cursor:pointer;
+         background:var(--soft); border:1px solid transparent; border-radius:12px; font-size:13px; line-height:1.25; cursor:pointer;
          user-select:none; -webkit-tap-highlight-color:transparent; }
-  .opt:has(input:checked) { border-color:var(--accent); background:#fff3ee; }
+  .opt:has(input:checked) { border-color:var(--red); background:var(--red-soft); }
   .opt input { appearance:none; -webkit-appearance:none; flex:none; position:relative; width:42px; height:26px; margin:0;
-               border-radius:13px; background:#d6d4ce; cursor:pointer; transition:background .2s; }
+               border-radius:13px; background:#cfc6c0; cursor:pointer; transition:background .2s; }
   .opt input::after { content:''; position:absolute; top:3px; left:3px; width:20px; height:20px; border-radius:50%;
                       background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.3); transition:transform .2s; }
-  .opt input:checked { background:var(--accent); }
+  .opt input:checked { background:var(--red); }
   .opt input:checked::after { transform:translateX(16px); }
-  .opt input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-  @media (prefers-reduced-motion: reduce) { .opt input, .opt input::after { transition:none; } }
-  a.go { display:inline-block; margin-top:8px; padding:10px 18px; border-radius:8px; background:#1a73e8; color:#fff; font-weight:600; text-decoration:none; }
-  a.go:hover { filter:brightness(.95); }
-  #list { list-style:none; margin:0; padding:0; max-height:300px; overflow-y:auto; }
-  #list li { display:flex; align-items:center; gap:6px; padding:4px 2px; border-bottom:1px solid #f0efeb; }
-  #list li .n { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+
+  /* ---- Winner ---- */
+  #result:empty { display:none; }
+  #result { margin-top:14px; }
+  .card { padding:16px; border-radius:16px; background:var(--soft); text-align:center; animation:rise .45s cubic-bezier(.2,.9,.3,1.2) both; }
+  .card .lead { color:var(--muted); font-size:13px; }
+  .card .name { font:800 26px/1.1 var(--display); font-stretch:110%; letter-spacing:-.02em; margin:4px 0 2px; overflow-wrap:anywhere; }
+  .card .addr { color:var(--muted); font-size:14px; }
+  @keyframes rise { from { opacity:0; transform:translateY(16px) scale(.97); } }
+  a.go { display:inline-block; margin-top:12px; padding:11px 20px; border-radius:11px; background:var(--go); color:var(--go-ink);
+         font-weight:600; text-decoration:none; }
+  a.go:hover { filter:brightness(1.15); }
+  #confetti { position:fixed; inset:0; width:100%; height:100%; pointer-events:none; z-index:2000; }
+
+  /* ---- Places and lists ---- */
+  #list, #lists { list-style:none; margin:0; padding:0; }
+  #list { max-height:320px; overflow-y:auto; border-top:1px solid var(--line); }
+  #list li { display:flex; align-items:center; gap:8px; padding:5px 4px; border-bottom:1px solid var(--line); min-height:40px; }
+  #list li .n { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
   #list li .n:hover { text-decoration:underline; }
-  #list li button { padding:2px 6px; font-size:12px; }
-  #list li.win { background:#fff3ee; }
+  #list li button { padding:4px 7px; font-size:12px; line-height:1; border-color:transparent; background:none; color:var(--muted); }
+  #list li button:hover { background:var(--soft); color:var(--ink); }
+  #list li button svg { width:14px; height:14px; display:block; }
+  #list li.win { background:var(--red-soft); border-radius:8px; }
+  #list li.win .n { font-weight:700; }
+  #lists { border-top:1px solid var(--line); }
+  #lists li { display:flex; align-items:center; gap:10px; padding:8px 2px; border-bottom:1px solid var(--line); }
+  #lists li label { flex:1; display:flex; gap:10px; align-items:center; cursor:pointer; min-width:0; }
+  #lists li .lt { display:flex; flex-direction:column; min-width:0; }
+  #lists li .t { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+  #lists li .del { padding:4px 8px; font-size:12px; border-color:transparent; background:none; color:var(--muted); }
+  #lists li .del:hover { background:var(--soft); color:var(--ink); }
+  #addForm { margin-top:12px; }
+  #addForm input { flex:1; min-width:0; font:inherit; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:7px 10px; }
+  #addStatus { margin-top:8px; font-size:13px; }
+  #addStatus:empty { display:none; }
+  #addStatus.warn { color:var(--warn); background:var(--warn-bg); border-radius:9px; padding:7px 10px; }
+  #addStatus.err { color:var(--err); background:var(--err-bg); border-radius:9px; padding:7px 10px; }
+  #addStatus.ok { color:var(--ok); background:var(--ok-bg); border-radius:9px; padding:7px 10px; }
+
   body.picking #map { cursor:crosshair; }
-  #banner { position:absolute; z-index:1000; top:10px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:6px 12px; border-radius:8px; display:none; }
+  #banner { position:absolute; z-index:1000; top:10px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:7px 14px; border-radius:9px; display:none; }
+  #banner a { color:#ffb59e; }
   body.picking #banner { display:block; }
-  /* Phones: one scrolling column — title, reel + Spin, map, lists, places — instead of a cramped side panel */
+  @media (prefers-reduced-motion: reduce) {
+    .opt input, .opt input::after, #spin, #band { transition:none; }
+    .card { animation:none; }
+    .cabinet.spinning .bulbs i, .cabinet.won .bulbs i { animation:none; opacity:1; background:var(--mustard); }
+  }
+  /* Phones: one scrolling column (title, machine, map, lists, places) instead of a cramped side panel */
   @media (max-width: 800px) {
-    #app { display:flex; flex-direction:column; gap:14px; height:auto; padding:14px 12px 24px; }
+    #app { display:flex; flex-direction:column; gap:22px; height:auto; padding:18px 16px 28px; }
     #side { display:contents; }
-    #hdr { order:0; } #reelSec { order:1; } #mapBox { order:2; height:42vh; min-height:260px; border-radius:10px; overflow:hidden; border:1px solid var(--line); }
-    #listsSec { order:3; } #placesSec { order:4; }
-    section { background:var(--panel); }
+    #hdr { order:0; } #reelSec { order:1; } #mapBox { order:2; height:42vh; min-height:260px; border-radius:16px; overflow:hidden; }
+    #placesSec { order:3; } #listsSec { order:4; }
     #addForm input { font-size:16px; }   /* iOS zooms into inputs under 16px */
-    button.primary { width:100%; padding:14px; }
     #list { max-height:50vh; }
+    h1 { font-size:28px; }
   }
 </style>
 </head>
@@ -95,14 +170,40 @@
 <div id="app">
   <aside id="side">
     <div id="hdr">
-      <h1>🎰 Place Spinner</h1>
-      <div class="muted">Spin to pick a place from your Google Maps lists.</div>
+      <h1>Place <span>Spinner</span></h1>
+      <div class="sub">Can’t decide where to eat? Let the reel choose.</div>
     </div>
 
+    <section id="reelSec">
+      <div class="cabinet" id="cabinet">
+        <div class="bulbs top"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div id="reel"><div id="strip"></div><div id="band"></div></div>
+        <div class="bulbs bottom"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <span class="pointer l"></span><span class="pointer r"></span>
+      </div>
+      <button id="spin">Spin</button>
+      <div class="opts">
+        <label class="opt"><span>Only places in map view</span><input type="checkbox" role="switch" id="inView"></label>
+        <label class="opt"><span>Untick after pick</span><input type="checkbox" role="switch" id="removeAfter"></label>
+      </div>
+      <div id="result" aria-live="polite"></div>
+    </section>
+
+    <section id="placesSec">
+      <div class="head">
+        <h2>Places <span id="count" class="muted"></span></h2>
+        <div class="row" style="gap:6px">
+          <button id="allOn" title="Include all">All</button>
+          <button id="allOff" title="Exclude all">None</button>
+          <button id="reset" title="Undo all ticks, removals and pins">Reset</button>
+        </div>
+      </div>
+      <ul id="list"></ul>
+    </section>
     <section id="listsSec">
-      <h2>Lists</h2>
+      <div class="head"><h2>Lists</h2></div>
       <ul id="lists"></ul>
-      <form id="addForm" class="row" style="margin-top:10px">
+      <form id="addForm" class="row">
         <input type="url" id="addLink" placeholder="Paste a Google Maps list link" autocomplete="off" required>
         <button id="addBtn">Add list</button>
       </form>
@@ -110,35 +211,13 @@
       <div class="muted" id="updated" style="margin-top:6px"></div>
     </section>
 
-    <section id="reelSec">
-      <div id="reel"><div id="strip"></div><div id="band"></div></div>
-      <div class="row" style="justify-content:center;margin-top:12px">
-        <button class="primary" id="spin">Spin!</button>
-      </div>
-      <div class="opts">
-        <label class="opt"><span>Only places in map view</span><input type="checkbox" role="switch" id="inView"></label>
-        <label class="opt"><span>Untick after pick</span><input type="checkbox" role="switch" id="removeAfter"></label>
-      </div>
-      <div id="result" style="margin-top:8px"></div>
-    </section>
-
-    <section id="placesSec">
-      <div class="row" style="justify-content:space-between">
-        <h2 style="margin:0">Places <span id="count" class="muted"></span></h2>
-        <div class="row">
-          <button id="allOn" title="Include all">All</button>
-          <button id="allOff" title="Exclude all">None</button>
-          <button id="reset" title="Undo all ticks, removals and pins">Reset</button>
-        </div>
-      </div>
-      <ul id="list" style="margin-top:8px"></ul>
-    </section>
   </aside>
   <div id="mapBox" style="position:relative">
     <div id="map"></div>
-    <div id="banner">Click on the map to move this place · <a href="#" id="cancelPick" style="color:#ffb59e">cancel</a></div>
+    <div id="banner">Click on the map to move this place. <a href="#" id="cancelPick">Cancel</a></div>
   </div>
 </div>
+<canvas id="confetti" hidden></canvas>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -199,16 +278,18 @@
   // Desktop: open a new tab.
   const TOUCH = matchMedia('(pointer: coarse)').matches;
   const linkTarget = TOUCH ? '' : ' target="_blank" rel="noopener"';
-  const popupHtml = p => `<b>${esc(p.name)}</b>${p.address ? `<br><span style="color:#666">${esc(p.address)}</span>` : ''}<br><a href="${esc(gmapsLink(p))}"${linkTarget}>Open in Google Maps ↗</a>`;
+  const popupHtml = p => `<b>${esc(p.name)}</b>${p.address ? `<br><span style="opacity:.7">${esc(p.address)}</span>` : ''}<br><a href="${esc(gmapsLink(p))}"${linkTarget}>Open in Google Maps ↗</a>`;
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   function renderMarkers() {
     layer.clearLayers(); markers.clear();
+    const ring = css('--bg'), on = css('--red'), win = css('--mustard'), off = css('--muted');
     for (const p of places) {
-      const win = p.id === winnerId;
+      const isWin = p.id === winnerId;
       const m = L.circleMarker([p.lat, p.lng], {
-        radius: win ? 11 : 7, weight: 2, color: '#fff',
-        fillColor: win ? '#e4572e' : (p.on ? '#2a6f97' : '#9aa0a6'), fillOpacity: win ? 1 : .85
+        radius: isWin ? 12 : 7, weight: isWin ? 3 : 2, color: isWin ? css('--ink') : ring,
+        fillColor: isWin ? win : (p.on ? on : off), fillOpacity: isWin ? 1 : .9
       }).bindPopup(popupHtml(p)).bindTooltip(esc(p.name));
-      m.addTo(layer); if (win) m.bringToFront();
+      m.addTo(layer); if (isWin) m.bringToFront();
       markers.set(p.id, m);
     }
   }
@@ -234,18 +315,19 @@
 
   // ---------- List ----------
   function refresh() { renderList(); renderMarkers(); if (!spinning) idleReel(); }
+  const PIN = '<svg viewBox="0 0 24 24" aria-hidden="true" style="pointer-events:none"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z"/></svg>';
   function renderList() {
     $('count').textContent = `(${places.filter(p => p.on).length}/${places.length} on the reel)`;
     $('list').innerHTML = places.map(p => `<li data-id="${esc(p.id)}" class="${p.id === winnerId ? 'win' : ''}">
         <input type="checkbox" data-act="toggle" ${p.on ? 'checked' : ''} title="Include on the reel">
         <span class="n" data-act="focus" title="${esc(p.name)}">${esc(p.name)}</span>
-        <button data-act="pin" title="Move this place by clicking the map">📍</button>
-        <button data-act="del" title="Remove">✕</button></li>`).join('');
+        <button data-act="pin" title="Move this place by clicking the map" aria-label="Move ${esc(p.name)}">${PIN}</button>
+        <button data-act="del" title="Remove" aria-label="Remove ${esc(p.name)}">✕</button></li>`).join('');
   }
   $('list').addEventListener('click', e => {
-    const act = e.target.dataset.act; if (!act) return;
-    const id = e.target.closest('li').dataset.id, p = places.find(x => x.id === id);
-    if (act === 'toggle') { setOn(p, e.target.checked); savePrefs(); refresh(); }
+    const el = e.target.closest('[data-act]'), act = el?.dataset.act; if (!act) return;
+    const id = el.closest('li').dataset.id, p = places.find(x => x.id === id);
+    if (act === 'toggle') { setOn(p, el.checked); savePrefs(); refresh(); }
     if (act === 'focus') focusPlace(p);
     if (act === 'del') { prefs.removed.push(p.id); savePrefs(); places = places.filter(x => x !== p); refresh(); }
     if (act === 'pin') { pickingId = id; document.body.classList.add('picking'); }
@@ -293,8 +375,9 @@
       $('result').innerHTML = '<span class="muted">No places on the reel. Tick some places, or zoom out if "Only places in map view" is on.</span>';
       return;
     }
-    spinning = true; $('spin').disabled = true; $('result').innerHTML = '';
+    spinning = true; $('spin').disabled = true; $('spin').textContent = 'Spinning…'; $('result').innerHTML = '';
     $('reel').classList.remove('done');
+    $('cabinet').classList.remove('won'); $('cabinet').classList.add('spinning');
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const LEN = reduce ? 12 : 70;                  // how many names fly past
     const winner = items[randInt(items.length)];
@@ -315,22 +398,51 @@
       if (t < 1) return requestAnimationFrame(frame);
       $('strip').children[stopAt].classList.add('win');
       $('reel').classList.add('done');
-      spinning = false; $('spin').disabled = false;
+      $('cabinet').classList.remove('spinning'); void $('cabinet').offsetWidth; $('cabinet').classList.add('won');
+      spinning = false; $('spin').disabled = false; $('spin').textContent = 'Spin again';
       announce(winner);
+      celebrate(reduce);
     })(t0);
   }
   function announce(p) {
     winnerId = p.id;
-    $('result').innerHTML = `<div class="muted">You're going to…</div><div class="name">${esc(p.name)}</div>
-      ${p.address ? `<div class="muted">${esc(p.address)}</div>` : ''}
-      <div class="row" style="justify-content:center;margin-top:6px">
-        <a class="go" href="${esc(gmapsLink(p))}"${linkTarget}>Open in Google Maps</a></div>`;
+    $('result').innerHTML = `<div class="card"><div class="lead">You’re going to</div><div class="name">${esc(p.name)}</div>
+      ${p.address ? `<div class="addr">${esc(p.address)}</div>` : ''}
+      <a class="go" href="${esc(gmapsLink(p))}"${linkTarget}>Open in Google Maps</a></div>`;
     if ($('removeAfter').checked) { setOn(p, false); savePrefs(); }
     renderList(); renderMarkers();      // leave the reel showing the winner
     focusPlace(p);
     // Scroll only inside the places list (scrollIntoView would also scroll the page away from the reel)
     const li = document.querySelector('#list li.win'), list = $('list');
     if (li) list.scrollTop = li.offsetTop - list.offsetTop - (list.clientHeight - li.offsetHeight) / 2;
+  }
+
+  // ---------- Winner moment: confetti from the reel, and a buzz on phones ----------
+  function celebrate(reduce) {
+    try { navigator.vibrate?.([40, 70, 90]); } catch {}
+    if (reduce) return;
+    const cv = $('confetti'), dpr = Math.min(devicePixelRatio || 1, 2);
+    cv.hidden = false; cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+    const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+    const r = $('reel').getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const colours = [css('--red'), css('--mustard'), '#2f9e6e', '#ffffff', '#ff8fa3'];
+    const bits = Array.from({ length: 140 }, (_, i) => {
+      const a = -Math.PI / 2 + (Math.random() - .5) * 2.4, v = 7 + Math.random() * 9;
+      return { x: cx + (Math.random() - .5) * r.width * .6, y: cy, vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+               w: 6 + Math.random() * 6, h: 4 + Math.random() * 5, rot: Math.random() * 6, vr: (Math.random() - .5) * .4,
+               c: colours[i % colours.length] };
+    });
+    const t0 = performance.now();
+    (function frame(now) {
+      const t = now - t0;
+      ctx.clearRect(0, 0, innerWidth, innerHeight);
+      for (const b of bits) {
+        b.vy += .32; b.vx *= .99; b.x += b.vx; b.y += b.vy; b.rot += b.vr;
+        ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(b.rot); ctx.globalAlpha = Math.max(0, 1 - t / 2600);
+        ctx.fillStyle = b.c; ctx.fillRect(-b.w / 2, -b.h / 2, b.w, b.h * Math.abs(Math.cos(b.rot * 2))); ctx.restore();
+      }
+      if (t < 2600) requestAnimationFrame(frame); else { ctx.clearRect(0, 0, innerWidth, innerHeight); cv.hidden = true; }
+    })(t0);
   }
 
   // ---------- Wiring ----------
@@ -454,6 +566,7 @@
   });
 
   buildPlaces(); renderLists(); refresh(); fitAll();
+  matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', renderMarkers);   // marker colours follow the theme
   try {   // after adding a list, report what it brought in
     const added = sessionStorage.getItem('placeSpinner.added');
     sessionStorage.removeItem('placeSpinner.added');

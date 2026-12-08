@@ -6,20 +6,25 @@
 <meta name="robots" content="noindex, nofollow">
 <title>Locked</title>
 <style>
-  html,body{margin:0;height:100%;font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f6f5f2;color:#1d1d1f}
+  :root{color-scheme:light dark;--bg:#fff;--card:#f6f2ee;--ink:#1c1614;--muted:#6f6560;--line:#ddd3cc;--red:#e23d2b;--red-dark:#a8261a;--err:#b23a1d}
+  @media (prefers-color-scheme:dark){:root{--bg:#141011;--card:#211a1a;--ink:#f4ede9;--muted:#a89993;--line:#3a2f2f;--red:#e8473a;--red-dark:#8e1f16;--err:#ff9d85}}
+  html,body{margin:0;height:100%;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--ink)}
   main{min-height:100%;display:grid;place-items:center;padding:16px;box-sizing:border-box}
-  form{box-sizing:border-box;background:#fff;border:1px solid #e4e2dd;border-radius:14px;padding:28px;width:100%;max-width:340px;box-shadow:0 6px 24px rgba(0,0,0,.06)}
-  h1{font-size:20px;margin:0 0 4px} p{margin:0 0 16px;color:#6b6b70;font-size:14px}
-  input[type=password]{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #d6d4ce;border-radius:8px}
-  label{display:flex;gap:8px;align-items:center;font-size:14px;color:#6b6b70;margin:12px 0}
-  button{width:100%;font:inherit;font-weight:600;padding:10px;border:0;border-radius:8px;background:#e4572e;color:#fff;cursor:pointer}
-  button:disabled{opacity:.6} #err{color:#b23a1d;font-size:14px;min-height:20px;margin-top:10px}
+  form{box-sizing:border-box;background:var(--card);border-top:8px solid var(--red);border-radius:18px;padding:28px;width:100%;max-width:360px}
+  h1{font-size:24px;line-height:1.1;letter-spacing:-.02em;margin:0 0 6px} p{margin:0 0 18px;color:var(--muted);font-size:15px}
+  input[type=password]{width:100%;box-sizing:border-box;font:inherit;color:var(--ink);background:var(--bg);padding:11px 12px;border:1px solid var(--line);border-radius:10px}
+  input:focus-visible,button:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+  label{display:flex;gap:8px;align-items:center;font-size:15px;color:var(--muted);margin:14px 0}
+  input[type=checkbox]{accent-color:var(--red);width:17px;height:17px;margin:0}
+  button{width:100%;font:inherit;font-weight:700;padding:12px;border:0;border-radius:12px;background:var(--red);color:#fff;cursor:pointer;box-shadow:0 4px 0 var(--red-dark)}
+  button:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 var(--red-dark)}
+  button:disabled{opacity:.7} #err{color:var(--err);font-size:14px;min-height:20px;margin-top:12px}
 </style>
 </head>
 <body>
 <main>
   <form id="f">
-    <h1>🔒 Password required</h1>
+    <h1>Password required</h1>
     <p>This page is private.</p>
     <input type="password" id="pw" autocomplete="current-password" placeholder="Password" autofocus required>
     <label><input type="checkbox" id="remember"> Remember on this device</label>
