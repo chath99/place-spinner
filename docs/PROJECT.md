@@ -20,14 +20,16 @@ A private web page that picks a random place to eat from the owner's Google Maps
   - Every list is re-fetched from Google nightly.
   - Only food and drink places are shown. Each place's Google category is looked up, and places that
     aren't restaurants, cafés, bars, bakeries and the like are left out of the page when it's built.
-  - A slot-machine reel of place names that slows to a stop on the winner.
+  - A slot-machine reel of place names that slows to a stop on the winner, in a diner-style cabinet
+    whose marquee bulbs chase while it spins. A win sets off confetti from the reel and a short buzz on phones.
   - A greyscale OpenStreetMap map with a marker per place. The winner is highlighted and its popup opened.
   - A result card with the address and an "Open in Google Maps" button: new tab on desktop, same tab
     on touch devices so the Maps app takes over.
   - A places list: untick, delete or move (📍) individual places; All / None / Reset.
   - Options: "Only places in map view" and "Untick after pick".
   - "Remember on this device" on the password page.
-  - Phone layout: one scrolling column (title, reel, map, lists, places).
+  - Phone layout: one scrolling column (title, reel, map, places, lists).
+  - Dark mode, following the device setting (map tiles inverted, markers recoloured).
 
 ## Architecture
 
@@ -52,7 +54,7 @@ There is no server. GitHub Pages serves one static file, and GitHub Actions is t
 
 | Path | Role |
 |---|---|
-| `app/app.html` | App source (HTML/CSS/JS, Leaflet from unpkg). Placeholder data only: `/*__LISTS__*/`, `/*__UPDATED__*/`, `/*__GH_TOKEN__*/`. |
+| `app/app.html` | App source (HTML/CSS/JS, Leaflet from unpkg, Archivo and Inter from Google Fonts). Placeholder data only: `/*__LISTS__*/`, `/*__UPDATED__*/`, `/*__GH_TOKEN__*/`. |
 | `index.html` | The published page: the built app encrypted inside `tools/locked-template.html`. |
 | `data/lists.enc` | Encrypted state, the source of truth: `{"lists":[{"id","link","title","places":[[name,address,lat,lng,cid,category],...]}]}`. `category` is Google's categories joined with `", "` (`""` if none; missing if not looked up yet). Every place is kept here, food or not. Stored as JSON `{salt, iv, ct}`. |
 | `.github/workflows/update-lists.yml` | The only workflow. Inputs `action` (`refresh`, `rebuild`, `add`, `remove`) and `payload` (encrypted). Nightly cron `23 16 * * *` UTC (about 3:23 am Melbourne). |
@@ -215,7 +217,14 @@ show up. The app also accepts old signed-cid keys.
     and breweries, bakeries, dessert and ice cream shops, food courts. Excluded: supermarkets and grocers.
     Categories are Google's own; OpenStreetMap matching (by name and coordinates) was the fallback idea
     and wasn't needed.
-14. **Phone layout:** `#side { display: contents }` with flex `order`, so the reel and Spin come first and
+14. **Look (December 2026):** a diner slot machine. Tomato red cabinet with marquee bulbs, names on a
+    light reel drum with drum shading, a mustard arcade Spin button, Archivo (expanded, heavy) for the
+    wordmark, reel and winner, Inter for text. All colours are CSS variables in `:root`, with a
+    `prefers-color-scheme: dark` set; map markers read them, and re-render when the scheme changes.
+    No theme switch, by design: it follows the device. Confetti is a canvas drawn for 2.6 s; it and the
+    bulb animations are off under `prefers-reduced-motion`. The password page (`tools/locked-template.html`)
+    shares the colours but stays neutral (no name, no web fonts), since anyone can see it.
+15. **Phone layout:** `#side { display: contents }` with flex `order`, so the reel and Spin come first and
     the page scrolls as one column. The winner is scrolled into view inside the places list only;
     `scrollIntoView` used to scroll the whole page.
 
