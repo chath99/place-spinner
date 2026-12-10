@@ -126,11 +126,14 @@ Instead changes live in the app first, and a helper in the owner's own browser a
    `key` = unsigned cid, or `name|lat|lng` (rounded to 4 places) when there's no cid; `build.py place_key()` and
    `update_lists.js placeKey()` must agree.
 3. **Sync (computer only).** "Sync to Google Maps" copies a `PSYNC1:<base64 JSON>` code (`{back, items:[{id,cid,name,from,to}]}`)
-   and opens google.com/maps. The owner clicks the **Place Spinner sync** bookmarklet there and pastes. For each change the
+   and opens google.com/maps. The owner clicks the **Place Spinner sync** bookmarklet there; it reads the code from the
+   clipboard (Chrome asks once; pasting is the fallback) and starts at once. For each change the
    helper reads the list(s) with `getlist`, finds the place's two-part id, calls `createitem` (moves: add first) and/or
    `deleteitem`, then reads the list again to check. A place already in the right state counts as done. A CAPTCHA or
-   sign-in problem stops the run; other failures are marked ✗ and stay pending. "Back to Place Spinner" opens the app
-   with `#psdone=<base64 ids>` (or shows a `PSDONE1:` code to paste), and the app saves them as `synced`.
+   sign-in problem stops the run; other failures are marked ✗ and stay pending. When all worked, the Maps tab turns
+   into the app (`location.href`) with `#psdone=<base64 ids>`; otherwise "Back to Place Spinner" does it, or a
+   `PSDONE1:` code can be pasted. The app saves them as `synced`. Rejected: a Tampermonkey userscript for true one click
+   (owner preferred nothing to install).
    Google Maps sends `Cross-Origin-Opener-Policy: same-origin-allow-popups`, so `window.opener`/postMessage between the
    tabs doesn't work; that's why codes are used.
 4. **Refresh.** `reconcile()`: for each list fetched, a `pending` change is dropped once Google already matches it,
