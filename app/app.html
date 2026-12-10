@@ -300,8 +300,9 @@
         <ol>
           <li>Once, on a computer: drag <a class="bm" id="helperLink" href="#">Place Spinner sync</a> to your bookmarks bar.</li>
           <li>Press <b>Sync to Google Maps</b>. It copies your changes and opens Google Maps in a new tab.</li>
-          <li>Click the <b>Place Spinner sync</b> bookmark in that tab, paste, check the changes and press Sync.</li>
-          <li>When it’s done, press <b>Back to Place Spinner</b>. This page then saves what was synced.</li>
+          <li>Click the <b>Place Spinner sync</b> bookmark in that tab. It reads the changes from your clipboard (Chrome asks once
+            whether to allow that) and syncs them.</li>
+          <li>When everything has worked, the tab turns back into Place Spinner, which saves what was synced.</li>
         </ol>
         It runs in your own signed-in browser; your Google login never leaves it. Only lists you own or can edit can be changed.
         <div class="paste">
@@ -1005,7 +1006,7 @@
     if (unsavedCount()) return syncStatus('Save your changes first.', 'warn');
     const copied = await copyText(syncCode());
     window.open('https://www.google.com/maps', '_blank', 'noopener');
-    syncStatus(copied ? 'Your changes are copied. In the Google Maps tab, click the “Place Spinner sync” bookmark and paste them there.'
+    syncStatus(copied ? 'Your changes are copied. In the Google Maps tab, click the “Place Spinner sync” bookmark.'
                       : 'Copy the code in the box below, then in the Google Maps tab click the “Place Spinner sync” bookmark and paste it.');
     if (!localStorage.getItem('placeSpinner.helperUsed')) $('helperHow').open = true;
   };

@@ -6,8 +6,9 @@
 //   GET /maps/preview/entitylist/getlist     read a list (to find a place's two-part id, and to check results)
 //   GET /maps/preview/entitylist/createitem  add a place to a list
 //   GET /maps/preview/entitylist/deleteitem  remove a place from a list
-// It gets the changes as a pasted PSYNC1: code (Place Spinner's "Sync to Google Maps" copies it), and reports the ones
-// that worked by opening Place Spinner again with #psdone=<ids>, or as a PSDONE1: code. (Google Maps cuts the
+// It reads the changes as a PSYNC1: code from the clipboard (Place Spinner's "Sync to Google Maps" copies it; pasting
+// is the fallback), syncs them at once, and reports the ones that worked by turning this tab back into Place Spinner
+// with #psdone=<ids>, or as a PSDONE1: code. (Google Maps cuts the
 // window.opener link, so the tabs can't message each other.) Nothing is sent anywhere else. No data is stored here.
 (() => {
   const APP = /^(https:\/\/chath99\.github\.io|http:\/\/localhost(:\d+)?)\/[^#?]*$/;
@@ -125,6 +126,7 @@
     body.replaceChildren(el('p', { className: 'm', textContent: 'These changes will be made to your Google Maps lists:' }),
       el('ul', {}, ...rows), go, status);
     if (!items.length) { go.disabled = true; status.textContent = 'Nothing to sync.'; }
+    return () => run(go, status);
   }
   async function run(go, status) {
     if (running) return;
@@ -153,12 +155,17 @@
     if (!done.length) return;
     // Report back: open Place Spinner with the ids of the changes that worked, so it saves them as synced
     const code = btoa(JSON.stringify(done));
-    if (APP.test(back)) status.append(el('button', { className: 'go', textContent: 'Back to Place Spinner',
-      onclick: () => window.open(`${back}#psdone=${encodeURIComponent(code)}`, '_blank', 'noopener') }));
+    const home = `${back}#psdone=${encodeURIComponent(code)}`;
+    if (APP.test(back)) {
+      status.append(el('button', { className: 'go', textContent: 'Back to Place Spinner', onclick: () => { location.href = home; } }));
+      // Everything worked: go back by itself (this tab becomes Place Spinner, which saves the result)
+      if (!left) { status.append(el('p', { className: 'm', textContent: 'All done. Taking you back to Place Spinner…' }));
+        setTimeout(() => { location.href = home; }, 1500); }
+    }
     status.append(el('p', { className: 'm', textContent: 'Or paste this code into Place Spinner (How syncing works → Use code):' }),
       el('textarea', { value: 'PSDONE1:' + code, readOnly: true, onfocus: e => e.target.select() }));
   }
-  function usePasted(text) {
+  function usePasted(text, start) {
     const m = text.trim().match(/^PSYNC1:(\S+)$/);
     if (!m) return false;
     let data;
@@ -166,13 +173,22 @@
     if (!Array.isArray(data?.items)) return false;
     items = data.items.map(c => ({ ...c, cid: String(c.cid) }));
     back = String(data.back || '');
-    show(); return true;
+    const go = show();
+    if (start && items.length) go();
+    return true;
   }
-  const ta = el('textarea', { placeholder: 'Paste here (Ctrl+V or ⌘V)' });
-  const err = el('div', { className: 'e' });
-  const btn = el('button', { className: 'go', textContent: 'Use these changes' });
-  btn.onclick = () => { if (!usePasted(ta.value)) err.textContent = 'That isn’t a Place Spinner code. In Place Spinner, press “Sync to Google Maps” to copy one.'; };
-  ta.addEventListener('paste', () => setTimeout(() => btn.onclick(), 0));
-  body.replaceChildren(el('p', { className: 'm', textContent: 'Paste the changes that Place Spinner copied when you pressed “Sync to Google Maps”:' }), ta, btn, err);
-  ta.focus();
+  function askToPaste() {   // fallback when the clipboard can't be read (permission refused, or another browser)
+    const ta = el('textarea', { placeholder: 'Paste here (Ctrl+V or ⌘V)' });
+    const err = el('div', { className: 'e' });
+    const btn = el('button', { className: 'go', textContent: 'Use these changes' });
+    btn.onclick = () => { if (!usePasted(ta.value, false)) err.textContent = 'That isn’t a Place Spinner code. In Place Spinner, press “Sync to Google Maps” to copy one.'; };
+    ta.addEventListener('paste', () => setTimeout(() => btn.onclick(), 0));
+    body.replaceChildren(el('p', { className: 'm', textContent: 'Paste the changes that Place Spinner copied when you pressed “Sync to Google Maps”:' }), ta, btn, err);
+    ta.focus();
+  }
+  // "Sync to Google Maps" in Place Spinner copied the changes, so read them from the clipboard and start straight
+  // away (Chrome asks once whether google.com may read the clipboard). Clicking the bookmark is the go-ahead.
+  body.replaceChildren(el('p', { className: 'm', textContent: 'Reading your changes from the clipboard…' }));
+  (navigator.clipboard?.readText ? navigator.clipboard.readText() : Promise.reject())
+    .then(t => { if (!usePasted(t, true)) askToPaste(); }, askToPaste);
 })();
