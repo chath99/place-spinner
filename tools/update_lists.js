@@ -168,10 +168,9 @@ async function main() {
     try { raw = await fetchList(id); }
     catch (e) { output({ result: /blocked/.test(e.message) ? 'blocked' : 'fetch-failed', changed: false }); throw e; }
     const { title, places } = extract(raw, 'new');
-    const unsigned = c => (c && c[0] === '-') ? (BigInt(c) + (1n << 64n)).toString() : (c || '');
-    const key = ([name, , lat, lng, cid]) => unsigned(cid) || `${name.trim().toLowerCase()}|${lat.toFixed(4)}|${lng.toFixed(4)}`;
-    const have = new Set(state.lists.flatMap(l => l.places.map(key)));
-    const dupes = places.filter(p => have.has(key(p))).length;
+    // (This block once declared its own `key`, which shadowed the page key above and broke decrypting the link.)
+    const have = new Set(state.lists.flatMap(l => l.places.map(placeKey)));
+    const dupes = places.filter(p => have.has(placeKey(p))).length;
     state.lists.push({ id, link, title, places });
     console.log(`added a list with ${places.length} places, ${dupes} already in other lists (${state.lists.length} lists total)`);
   }
