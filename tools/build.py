@@ -3,20 +3,28 @@
 
 Usage: python3 tools/build.py build/lists.json build/place-spinner.html
 
-Input: {"lists": [{"id", "link", "title", "places": [[name, address, lat, lng, cid, category], ...]}], "updated": ISO time}
+Input: {"lists": [{"id", "link", "title", "places": [[name, address, lat, lng, cid, category], ...]}],
+        "edits": [...], "kept": {...}, "updated": ISO time}   (edits and kept: see tools/update_lists.js)
        Places whose category isn't food or drink are left out first (see is_food).
-Page:  LISTS  = [{"id", "link", "title", "count", "dupes"}]   (dupes: places already in an earlier list)
-       PLACES = [[name, address, lat, lng, cid, [list indexes]], ...]   (each place once)
+Page:  LISTS  = [{"id", "link", "title", "count", "dupes"}]   (as Google has them; dupes: places already in an earlier list)
+       PLACES = [[name, address, lat, lng, cid, [list indexes], category, key?], ...]   (each place once;
+                 category is Google's first one; key only when there is no cid, which is the key otherwise)
+       EDITS  = [{"id", "key", "from", "to"?, "status", "p": [name, address, lat, lng, cid, category]}]
+       KEPT   = {list id: [key, ...]}
+       The app applies EDITS on top of PLACES itself, so it can also show changes not saved yet.
+       HELPER = the Google sync helper (tools/helper.js) as a javascript: bookmarklet.
 Env:   DISPATCH_TOKEN (optional) GitHub token the page uses to start the update workflow.
 
 The output contains the lists (and token) in plain text: never commit it. Encrypt it with tools/encrypt.js.
 """
 import json
 import os
+from urllib.parse import quote
 import re
 import sys
 
 APP = os.path.join(os.path.dirname(__file__), "..", "app", "app.html")
+HELPER = os.path.join(os.path.dirname(__file__), "helper.js")
 
 
 def js(value):
@@ -29,8 +37,12 @@ def unsigned_cid(cid):
     return str(int(cid) + 2**64) if cid and str(cid).startswith("-") else (cid or "")
 
 
-def place_key(name, lat, lng, cid):
+def place_key(name, lat, lng, cid):   # tools/update_lists.js placeKey() must match this
     return cid or f"{name.strip().lower()}|{round(lat, 4)}|{round(lng, 4)}"
+
+
+def first_category(categories):
+    return (categories or "").split(", ")[0]
 
 
 def merge(lists):
@@ -39,7 +51,7 @@ def merge(lists):
     places, index, meta = [], {}, []
     for li, l in enumerate(lists):
         dupes, seen_here = 0, set()
-        for name, address, lat, lng, cid in l["places"]:
+        for name, address, lat, lng, cid, cat in l["places"]:
             cid = unsigned_cid(cid)
             key = place_key(name, lat, lng, cid)
             if key in seen_here:
@@ -50,7 +62,7 @@ def merge(lists):
                 places[index[key]][5].append(li)
             else:
                 index[key] = len(places)
-                places.append([name, address, lat, lng, cid, [li]])
+                places.append([name, address, lat, lng, cid, [li], first_category(cat)] + ([] if cid else [key]))
         meta.append({"id": l["id"], "link": l.get("link", ""), "title": l["title"],
                      "count": len(seen_here), "dupes": dupes})
     return meta, places
@@ -58,7 +70,7 @@ def merge(lists):
 
 def inject(html, name, value):
     # arrays run up to the statement's ";" (they contain "]" themselves); strings and null are atoms
-    pattern = r"/\*__%s__\*/(\[.*?\](?=;)|\"[^\"\n]*\"|null)" % name
+    pattern = r"/\*__%s__\*/(\[.*?\](?=;)|\{.*?\}(?=;)|\"[^\"\n]*\"|null)" % name
     html, n = re.subn(pattern, lambda m: js(value), html, count=1, flags=re.S)
     if n != 1:
         sys.exit(f"placeholder __{name}__ not found in app/app.html")
@@ -86,9 +98,27 @@ def is_food(categories):
     return not cats or any(FOOD.search(c) and not NOT_FOOD.search(c) for c in cats)
 
 
-def food_only(lists):   # drop non-food places, and the category field (the app doesn't use it)
-    return [{**l, "places": [p[:5] for p in l["places"] if is_food(p[5] if len(p) > 5 else "")]}
+def food_only(lists):   # drop non-food places; every place gets a category field ("" if unknown)
+    return [{**l, "places": [p[:5] + [p[5] if len(p) > 5 else ""] for p in l["places"]
+                             if is_food(p[5] if len(p) > 5 else "")]}
             for l in lists]
+
+
+def page_edits(edits):   # review changes, with the place itself so the app can show it in any list
+    out = []
+    for e in edits or []:
+        name, address, lat, lng, cid = e["place"][:5]
+        cat = e["place"][5] if len(e["place"]) > 5 else ""
+        out.append({"id": e["id"], "key": e["key"], "from": e["from"], **({"to": e["to"]} if e.get("to") else {}),
+                    "status": e["status"], "p": [name, address, lat, lng, unsigned_cid(cid), first_category(cat)]})
+    return out
+
+
+def bookmarklet():   # tools/helper.js as a javascript: link; comments and indentation dropped to keep it short
+    src = open(HELPER, encoding="utf-8").read()
+    lines = [ln.strip() for ln in src.splitlines()]
+    src = "\n".join(ln for ln in lines if ln and not ln.startswith("//"))
+    return "javascript:" + quote(src, safe="")
 
 
 def main():
@@ -97,12 +127,15 @@ def main():
     data = json.load(open(sys.argv[1], encoding="utf-8"))
     html = open(APP, encoding="utf-8").read()
     before = sum(len(l["places"]) for l in data["lists"])
-    data["lists"] = food_only(data["lists"])   # also strips the category, as merge() expects 5 fields
+    data["lists"] = food_only(data["lists"])
     dropped = before - sum(len(l["places"]) for l in data["lists"])
     print(f"left out {dropped} places that aren't food or drink")
     meta, places = merge(data["lists"])
     html = inject(html, "LISTS", meta)
     html = inject(html, "PLACES", places)
+    html = inject(html, "EDITS", page_edits(data.get("edits")))
+    html = inject(html, "KEPT", data.get("kept") or {})
+    html = inject(html, "HELPER", bookmarklet())
     html = inject(html, "UPDATED", data.get("updated", ""))
     html = inject(html, "GH_TOKEN", os.environ.get("DISPATCH_TOKEN") or None)
     with open(sys.argv[2], "w", encoding="utf-8") as f:

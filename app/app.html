@@ -145,6 +145,82 @@
   #addStatus.err { color:var(--err); background:var(--err-bg); border-radius:9px; padding:7px 10px; }
   #addStatus.ok { color:var(--ok); background:var(--ok-bg); border-radius:9px; padding:7px 10px; }
 
+  /* ---- Swipe review: one card per place; right = keep, left = remove, up = move ---- */
+  #lists li .rvb { padding:4px 9px; font-size:12px; font-weight:600; }
+  #review { position:fixed; inset:0; z-index:1500; background:var(--bg); display:flex; flex-direction:column;
+            align-items:center; padding:max(14px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); }
+  #review[hidden] { display:none; }
+  .rv-top { width:100%; max-width:440px; display:flex; align-items:center; gap:10px; }
+  .rv-top .rv-t { flex:1; min-width:0; text-align:center; }
+  #rvTitle { font:800 18px/1.15 var(--display); font-stretch:110%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rv-top button { min-width:44px; min-height:40px; }
+  #rvStage { position:relative; flex:1; width:100%; max-width:440px; margin:14px 0; min-height:0; }
+  .rv-card { position:absolute; inset:0; display:flex; flex-direction:column; overflow:hidden; border-radius:22px;
+             background:var(--panel); border:1px solid var(--line); box-shadow:0 10px 30px rgba(40,12,8,.14);
+             touch-action:none; user-select:none; -webkit-user-select:none; cursor:grab; will-change:transform; }
+  .rv-card.next { transform:scale(.95) translateY(12px); opacity:.7; pointer-events:none; }
+  .rv-card.dragging { cursor:grabbing; }
+  .rv-map { flex:1; min-height:120px; background:#e8e8e6; pointer-events:none; }
+  .rv-map .leaflet-tile-pane { filter:grayscale(1) contrast(.9) brightness(1.04); }
+  .rv-body { padding:16px 18px 18px; }
+  .rv-cat { display:inline-block; font-size:12px; font-weight:600; color:var(--red); background:var(--red-soft); border-radius:99px; padding:3px 10px; }
+  .rv-cat:empty { display:none; }
+  .rv-name { font:800 26px/1.1 var(--display); font-stretch:110%; letter-spacing:-.02em; margin:8px 0 4px; overflow-wrap:anywhere; }
+  .rv-addr { color:var(--muted); font-size:14px; }
+  .rv-also { margin-top:8px; font-size:13px; }
+  .rv-body a { display:inline-block; margin-top:10px; font-size:14px; color:var(--ink); }
+  .stamp { position:absolute; top:22px; padding:4px 12px; border:4px solid; border-radius:10px; font:900 28px/1 var(--display);
+           letter-spacing:.04em; opacity:0; pointer-events:none; z-index:500; background:rgba(255,255,255,.85); }
+  .stamp.keep { left:20px; color:var(--ok); transform:rotate(-12deg); }
+  .stamp.remove { right:20px; color:var(--err); transform:rotate(12deg); }
+  .stamp.move { left:50%; top:auto; bottom:42%; transform:translateX(-50%); color:var(--warn); }
+  @media (prefers-color-scheme: dark) { .stamp { background:rgba(20,16,17,.85); }
+    .rv-map { background:#1b1717; } .rv-map .leaflet-tile-pane { filter:grayscale(1) invert(1) brightness(.82) contrast(.92); } }
+  .rv-actions { display:flex; gap:18px; justify-content:center; align-items:center; }
+  .rv-actions button { display:flex; flex-direction:column; align-items:center; gap:2px; width:76px; height:76px; border-radius:50%;
+                       justify-content:center; font-size:26px; line-height:1; border:2px solid var(--line); background:var(--panel); }
+  .rv-actions button span { font-size:11px; font-weight:600; color:var(--muted); }
+  .rv-actions [data-rv=remove] { color:var(--err); }
+  .rv-actions [data-rv=keep] { color:var(--ok); }
+  .rv-actions [data-rv=move] { width:60px; height:60px; font-size:22px; color:var(--warn); }
+  .rv-hint { margin-top:10px; text-align:center; }
+  #rvSheet { position:fixed; inset:auto 0 0 0; z-index:1600; margin:0 auto; max-width:480px; max-height:70vh; overflow-y:auto;
+             background:var(--panel); border:1px solid var(--line); border-radius:20px 20px 0 0; padding:18px 16px max(18px, env(safe-area-inset-bottom));
+             box-shadow:0 -10px 30px rgba(0,0,0,.18); }
+  #rvSheet[hidden] { display:none; }
+  #rvSheet h3 { margin:0 0 10px; font-size:16px; }
+  #rvTargets { display:flex; flex-direction:column; gap:8px; margin-bottom:10px; }
+  #rvTargets button { text-align:left; padding:12px 14px; font-size:15px; }
+  #rvTargets kbd { float:right; color:var(--muted); font:12px var(--text); }
+  .rv-done { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+             text-align:center; gap:12px; padding:20px; border-radius:22px; background:var(--soft); }
+  .rv-done h3 { margin:0; font:800 26px/1.1 var(--display); font-stretch:110%; }
+  .rv-done .go { border:0; font-size:15px; }
+  body.reviewing { overflow:hidden; }
+  @media (prefers-reduced-motion: reduce) { .rv-card { transition:none !important; } }
+
+  /* ---- Changes waiting for Google Maps ---- */
+  #syncSec[hidden] { display:none; }
+  #changes { list-style:none; margin:8px 0 10px; padding:0; border-top:1px solid var(--line); max-height:260px; overflow-y:auto; }
+  #changes li { display:flex; align-items:center; gap:8px; padding:6px 2px; border-bottom:1px solid var(--line); font-size:13px; }
+  #changes li .c { flex:1; min-width:0; }
+  #changes li .c b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:14px; }
+  #changes li .tag { flex:none; font-size:11px; font-weight:600; border-radius:99px; padding:2px 8px; background:var(--soft); color:var(--muted); }
+  #changes li .tag.unsaved { background:var(--warn-bg); color:var(--warn); }
+  #changes li .tag.synced { background:var(--ok-bg); color:var(--ok); }
+  #changes li button { padding:4px 8px; font-size:12px; border-color:transparent; background:none; color:var(--muted); }
+  #changes li button:hover { background:var(--soft); color:var(--ink); }
+  #syncStatus { margin-top:8px; font-size:13px; }
+  #syncStatus:empty { display:none; }
+  #syncStatus.warn { color:var(--warn); background:var(--warn-bg); border-radius:9px; padding:7px 10px; }
+  #syncStatus.err { color:var(--err); background:var(--err-bg); border-radius:9px; padding:7px 10px; }
+  #syncStatus.ok { color:var(--ok); background:var(--ok-bg); border-radius:9px; padding:7px 10px; }
+  #syncSec details { margin-top:10px; font-size:13px; color:var(--muted); }
+  #syncSec details summary { cursor:pointer; }
+  #syncSec details ol { padding-left:18px; margin:8px 0; }
+  a.bm { display:inline-block; padding:5px 10px; border-radius:8px; background:var(--red); color:#fff; font-weight:600; text-decoration:none; cursor:grab; }
+  #syncSec .paste { display:flex; gap:6px; margin-top:8px; }
+  #syncSec .paste input { flex:1; min-width:0; font:inherit; font-size:13px; color:var(--ink); background:var(--panel); border:1px solid var(--line); border-radius:9px; padding:6px 9px; }
   body.picking #map { cursor:crosshair; }
   #banner { position:absolute; z-index:1000; top:10px; left:50%; transform:translateX(-50%); background:var(--ink); color:var(--bg); padding:7px 14px; border-radius:9px; display:none; }
   #banner a { color:#ffb59e; }
@@ -210,11 +286,55 @@
       <div id="addStatus"></div>
       <div class="muted" id="updated" style="margin-top:6px"></div>
     </section>
+    <section id="syncSec" hidden>
+      <div class="head"><h2>Changes for Google Maps <span id="syncCount" class="muted"></span></h2></div>
+      <div id="syncSummary" class="muted"></div>
+      <ul id="changes"></ul>
+      <div class="row">
+        <button id="saveBtn">Save changes</button>
+        <button id="syncBtn" title="Apply the saved changes to your Google Maps lists">Sync to Google Maps</button>
+      </div>
+      <div id="syncStatus"></div>
+      <details id="helperHow">
+        <summary>How syncing works</summary>
+        <ol>
+          <li>Once, on a computer: drag <a class="bm" id="helperLink" href="#">Place Spinner sync</a> to your bookmarks bar.</li>
+          <li>Press <b>Sync to Google Maps</b>. It copies your changes and opens Google Maps in a new tab.</li>
+          <li>Click the <b>Place Spinner sync</b> bookmark in that tab, paste, check the changes and press Sync.</li>
+          <li>When it’s done, press <b>Back to Place Spinner</b>. This page then saves what was synced.</li>
+        </ol>
+        It runs in your own signed-in browser; your Google login never leaves it. Only lists you own or can edit can be changed.
+        <div class="paste">
+          <input id="codeIn" placeholder="Paste a code from the helper" autocomplete="off">
+          <button id="codeBtn">Use code</button>
+          <button id="copyCode" title="Copy the changes, for when the helper can't reach this tab">Copy changes</button>
+        </div>
+      </details>
+    </section>
 
   </aside>
   <div id="mapBox" style="position:relative">
     <div id="map"></div>
     <div id="banner">Click on the map to move this place. <a href="#" id="cancelPick">Cancel</a></div>
+  </div>
+</div>
+<div id="review" hidden role="dialog" aria-modal="true" aria-labelledby="rvTitle">
+  <div class="rv-top">
+    <button id="rvClose" title="Back to the spinner (Esc)" aria-label="Close review">✕</button>
+    <div class="rv-t"><div id="rvTitle"></div><div id="rvCount" class="muted"></div></div>
+    <button id="rvUndo" title="Undo (Z)" aria-label="Undo">↶</button>
+  </div>
+  <div id="rvStage"></div>
+  <div class="rv-actions" id="rvActions">
+    <button data-rv="remove" title="Remove from this list (←)">✕<span>Remove</span></button>
+    <button data-rv="move" title="Move to another list (↑)">↗<span>Move</span></button>
+    <button data-rv="keep" title="Keep (→)">♥<span>Keep</span></button>
+  </div>
+  <div class="rv-hint muted" id="rvHint"></div>
+  <div id="rvSheet" hidden role="dialog" aria-label="Move to">
+    <h3>Move to…</h3>
+    <div id="rvTargets"></div>
+    <button id="rvSheetCancel" style="width:100%">Cancel</button>
   </div>
 </div>
 <canvas id="confetti" hidden></canvas>
@@ -225,8 +345,14 @@
   // ---------- Data (injected by tools/build.py) ----------
   // Lists: {id, link, title, count, dupes}. dupes = places already in an earlier list (stored only once).
   const LISTS = /*__LISTS__*/[{"id":"sample","link":"","title":"Sample list","count":1,"dupes":0}];
-  // Each place once: [name, address, lat, lng, google_cid, [indexes of the lists it is in]]
-  const PLACES = /*__PLACES__*/[["Sample place","",-37.8136,144.9631,"",[0]]];
+  // Each place once, as Google's lists have it: [name, address, lat, lng, google_cid, [indexes of the lists it is in],
+  // first Google category, key (only when there is no cid, which is the key otherwise)]
+  const PLACES = /*__PLACES__*/[["Sample place","",-37.8136,144.9631,"",[0],"Cafe","sample place|-37.8136|144.9631"]];
+  // Changes saved from the swipe review (see tools/update_lists.js), applied on top of PLACES by applyChanges():
+  // [{id, key, from, to?, status: pending|synced, p: [name, address, lat, lng, cid, category]}]
+  const EDITS = /*__EDITS__*/[];
+  const KEPT = /*__KEPT__*/{};   // {list id: [keys of places reviewed and kept]}
+  const HELPER = /*__HELPER__*/"";   // the Google sync helper as a javascript: bookmarklet (tools/helper.js)
   const UPDATED = /*__UPDATED__*/"";
   // GitHub token (Actions: read & write on this repo only) used to start the update workflow.
   const GH = { repo: 'chath99/place-spinner', workflow: 'update-lists.yml', token: /*__GH_TOKEN__*/null };
@@ -246,7 +372,7 @@
   function buildPlaces() {
     const off = new Set(prefs.off), removed = new Set(prefs.removed), offLists = new Set(prefs.offLists);
     const seen = new Map();
-    for (const [name, address, lat, lng, rawCid, inLists] of PLACES) {
+    for (const [name, address, lat, lng, rawCid, inLists] of CUR) {
       if (inLists.every(i => offLists.has(LISTS[i].id))) continue;   // none of its lists is ticked
       const cid = unsignedCid(rawCid), id = cid || name;
       const was = rawCid && rawCid !== cid ? rawCid : id;   // saved settings may use the old signed id
@@ -459,11 +585,12 @@
 
   // ---------- Lists ----------
   function renderLists() {
-    const offLists = new Set(prefs.offLists);
-    $('lists').innerHTML = LISTS.map(l => `<li><label>
+    const offLists = new Set(prefs.offLists), { count, dupes } = listCounts();
+    $('lists').innerHTML = LISTS.map((l, i) => `<li><label>
         <input type="checkbox" data-list="${esc(l.id)}" ${offLists.has(l.id) ? '' : 'checked'}>
         <span class="lt"><span class="t" title="${esc(l.title)}">${esc(l.title)}</span>
-        <span class="muted">${l.count} places${l.dupes ? ` · ${l.dupes} already in other lists` : ''}</span></span></label>
+        <span class="muted">${count[i]} places${dupes[i] ? ` · ${dupes[i]} already in other lists` : ''}</span></span></label>
+        <button class="rvb" data-review="${esc(l.id)}" title="Go through this list one place at a time: keep, remove or move">Review</button>
         <button class="del" data-del="${esc(l.id)}" title="Delete this list" aria-label="Delete ${esc(l.title)}">✕</button></li>`).join('');
     if (UPDATED) $('updated').textContent = 'Lists last updated ' + new Date(UPDATED).toLocaleString();
   }
@@ -505,7 +632,7 @@
   }
   // Start the workflow, wait for it, and return which "Result: …" steps ran. Throws on failure.
   let busy = false;
-  async function runWorkflow(action, secret, workingText) {
+  async function runWorkflow(action, secret, workingText, say = status) {
     const since = new Date(Date.now() - 10000);
     const res = await gh(`/actions/workflows/${GH.workflow}/dispatches`, { method: 'POST', body: JSON.stringify({
       ref: 'main', inputs: { action, payload: await encryptLink(secret) }, return_run_details: true }) });
@@ -514,7 +641,7 @@
     for (let i = 0; i < 120; i++) {
       run = await gh(`/actions/runs/${runId}`);
       if (run.status === 'completed') break;
-      status(run.status === 'queued' ? 'Waiting for GitHub to start…' : workingText);
+      say(run.status === 'queued' ? 'Waiting for GitHub to start…' : workingText);
       await sleep(4000);
     }
     if (run.status !== 'completed') throw new Error('it is taking longer than expected; check back in a few minutes');
@@ -524,7 +651,7 @@
     if (run.conclusion !== 'success') throw new Error(did('Result: blocked') ? 'Google blocked the request; try again later' : 'the update failed');
     return did;
   }
-  function setBusy(on) { busy = on; document.querySelectorAll('#addBtn, #lists .del').forEach(b => b.disabled = on); }
+  function setBusy(on) { busy = on; document.querySelectorAll('#addBtn, #lists .del, #saveBtn, #syncBtn').forEach(b => b.disabled = on); }
   async function reloadFresh(text) {
     status(text, 'ok'); await sleep(1500);
     location.href = location.pathname + '?v=' + Date.now();   // skip the cached copy of the page
@@ -550,6 +677,7 @@
     } finally { setBusy(false); }
   });
 
+  $('lists').addEventListener('click', e => { const id = e.target.dataset.review; if (id) openReview(id); });
   $('lists').addEventListener('click', async e => {
     const id = e.target.dataset.del; if (!id || busy) return;
     const l = LISTS.find(x => x.id === id);
@@ -565,7 +693,341 @@
     } finally { setBusy(false); }
   });
 
-  buildPlaces(); renderLists(); refresh(); fitAll();
+  // ---------- Review changes (swipe review) ----------
+  // Saved changes come from the page (EDITS, KEPT). Changes not saved yet wait in the "outbox" in this browser:
+  //   {add: [{id, key, from, to?, p}], undo: [edit id], synced: [edit id], kept: [[list id, key]]}
+  // Both are applied on top of Google's lists (PLACES) here, so every change shows straight away.
+  const OUTBOX = 'placeSpinner.outbox.v1';
+  const emptyOutbox = () => ({ add: [], undo: [], synced: [], kept: [] });
+  let outbox = emptyOutbox();
+  try { outbox = Object.assign(emptyOutbox(), JSON.parse(localStorage.getItem(OUTBOX)) || {}); } catch {}
+  const saveOutbox = () => { try { localStorage.setItem(OUTBOX, JSON.stringify(outbox)); } catch {} };
+  const listIndex = new Map(LISTS.map((l, i) => [l.id, i]));
+  const listTitle = id => LISTS[listIndex.get(id)]?.title || 'a deleted list';
+  const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => b.toString(16).padStart(2, '0')).join('');
+  const sameChange = (a, b) => a.key === b.key && a.from === b.from;
+
+  function currentEdits() {   // every change in effect, oldest first, with status unsaved | pending | synced
+    const undone = new Set(outbox.undo), synced = new Set(outbox.synced);
+    const saved = EDITS.filter(e => !undone.has(e.id) && !(e.status === 'pending' && outbox.add.some(a => sameChange(a, e))))
+                       .map(e => synced.has(e.id) ? { ...e, status: 'synced' } : e);
+    return [...saved, ...outbox.add.map(e => ({ ...e, status: 'unsaved' }))];
+  }
+  // PLACES with the changes applied: [name, address, lat, lng, cid, [list indexes], category, key]
+  let CUR = [];
+  function applyChanges() {
+    const byKey = new Map(PLACES.map(p => [p[7] || p[4], [p[0], p[1], p[2], p[3], p[4], [...p[5]], p[6] || '', p[7] || p[4]]]));
+    for (const e of currentEdits()) {
+      const from = listIndex.get(e.from), to = e.to ? listIndex.get(e.to) : undefined;
+      if (from === undefined) continue;
+      let p = byKey.get(e.key);
+      if (!p) { if (!e.p) continue; p = [...e.p.slice(0, 5), [], e.p[5] || '', e.key]; byKey.set(e.key, p); }
+      p[5] = p[5].filter(i => i !== from);
+      if (to !== undefined && !p[5].includes(to)) p[5].push(to);
+    }
+    CUR = [...byKey.values()];
+  }
+  const keptSet = listId => new Set([...(KEPT[listId] || []), ...outbox.kept.filter(k => k[0] === listId).map(k => k[1])]);
+  function listCounts() {   // places per list after changes, and how many of them an earlier list also has
+    const count = LISTS.map(() => 0), dupes = LISTS.map(() => 0);
+    for (const p of CUR) p[5].forEach(i => { count[i]++; if (p[5].some(j => j < i)) dupes[i]++; });
+    return { count, dupes };
+  }
+  function afterChange() { applyChanges(); buildPlaces(); renderLists(); refresh(); renderSync(); }
+
+  // ---------- Review screen ----------
+  let rv = null;   // {listId, deck: [place], i, stack: [{kind, key, entry, replaced}]}
+  const REDUCE = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let rvMap = null;
+  function openReview(listId, everything = false) {
+    const li = listIndex.get(listId), kept = keptSet(listId);
+    const all = CUR.filter(p => p[5].includes(li));
+    const deck = everything ? all : all.filter(p => !kept.has(p[7]));
+    rv = { listId, deck, i: 0, stack: [], total: all.length, everything };
+    $('rvTitle').textContent = listTitle(listId);
+    $('review').hidden = false; document.body.classList.add('reviewing');
+    $('rvHint').textContent = TOUCH ? 'Swipe right to keep, left to remove, up to move' : 'Keys: → keep · ← remove · ↑ move · Z undo · Esc close';
+    renderReview();
+    $('rvClose').focus({ preventScroll: true });
+  }
+  function closeReview() {
+    if (!rv) return;
+    closeSheet(); rv = null;
+    $('review').hidden = true; document.body.classList.remove('reviewing');
+    if (rvMap) { rvMap.remove(); rvMap = null; }
+    $('rvStage').textContent = '';
+    afterChange();
+  }
+  function cardHtml(p, cls) {
+    const others = p[5].filter(i => LISTS[i].id !== rv.listId).map(i => LISTS[i].title);
+    const url = p[4] ? `https://maps.google.com/?cid=${p[4]}` : `https://www.google.com/maps/search/?api=1&query=${p[2]},${p[3]}`;
+    return `<div class="rv-card ${cls}">
+      ${cls === 'top' ? '<div class="rv-map" id="rvMapEl"></div>' : '<div class="rv-map"></div>'}
+      <div class="rv-body"><span class="rv-cat">${esc(p[6])}</span><div class="rv-name">${esc(p[0])}</div>
+        ${p[1] ? `<div class="rv-addr">${esc(p[1])}</div>` : ''}
+        ${others.length ? `<div class="rv-also">Also in ${others.map(t => `<b>${esc(t)}</b>`).join(', ')}</div>` : ''}
+        ${cls === 'top' ? `<a href="${esc(url)}" target="_blank" rel="noopener">Open in Google Maps ↗</a>` : ''}</div>
+      ${cls === 'top' ? '<div class="stamp keep">KEEP</div><div class="stamp remove">REMOVE</div><div class="stamp move">MOVE</div>' : ''}</div>`;
+  }
+  function stats() {
+    const s = { keep: 0, remove: 0, move: 0 };
+    rv.stack.forEach(x => s[x.kind]++);
+    return s;
+  }
+  function renderReview() {
+    if (rvMap) { rvMap.remove(); rvMap = null; }
+    const { deck, i } = rv, p = deck[i];
+    $('rvUndo').disabled = !rv.stack.length;
+    $('rvActions').style.visibility = p ? 'visible' : 'hidden';
+    if (!p) {
+      const s = stats(), unsaved = outbox.add.length + outbox.undo.length + outbox.synced.length + outbox.kept.length;
+      $('rvCount').textContent = `${rv.total} places`;
+      $('rvStage').innerHTML = `<div class="rv-done">
+        <h3>${rv.deck.length ? 'All done!' : 'Nothing left to review'}</h3>
+        <div class="muted">${rv.deck.length ? `Kept ${s.keep} · Removed ${s.remove} · Moved ${s.move}`
+          : 'You’ve already been through every place in this list.'}</div>
+        ${unsaved && GH.token ? `<button class="go" id="rvSave">Save changes</button>` : ''}
+        <div class="row" style="justify-content:center">
+          ${rv.total ? `<button id="rvAgain">Review all ${rv.total} again</button>` : ''}
+          <button id="rvBack">Back to the spinner</button></div></div>`;
+      $('rvBack').onclick = closeReview;
+      if ($('rvAgain')) $('rvAgain').onclick = () => openReview(rv.listId, true);
+      if ($('rvSave')) $('rvSave').onclick = () => { closeReview(); saveChanges(); };
+      return;
+    }
+    $('rvCount').textContent = `${i + 1} of ${deck.length}${rv.everything ? '' : rv.total > deck.length ? ` · ${rv.total - deck.length} already reviewed` : ''}`;
+    $('rvStage').innerHTML = (deck[i + 1] ? cardHtml(deck[i + 1], 'next') : '') + cardHtml(p, 'top');
+    try {
+      rvMap = L.map('rvMapEl', { zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false,
+                                 doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false })
+        .setView([p[2], p[3]], 15);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(rvMap);
+      L.circleMarker([p[2], p[3]], { radius: 9, weight: 3, color: css('--bg'), fillColor: css('--red'), fillOpacity: 1 }).addTo(rvMap);
+    } catch {}
+    wireCard($('rvStage').querySelector('.rv-card.top'));
+  }
+
+  // Record a decision about the current card, and move on.
+  function decide(kind, to) {
+    const p = rv.deck[rv.i]; if (!p) return;
+    const key = p[7], entry = { kind, key };
+    if (kind === 'keep') { entry.kept = [rv.listId, key]; outbox.kept.push(entry.kept); }
+    else {
+      const e = { id: newId(), key, from: rv.listId, ...(to ? { to } : {}), p: [p[0], p[1], p[2], p[3], p[4], p[6]] };
+      entry.replaced = outbox.add.filter(a => sameChange(a, e));
+      outbox.add = outbox.add.filter(a => !sameChange(a, e));
+      outbox.add.push(e); entry.edit = e;
+      outbox.kept = outbox.kept.filter(k => !(k[0] === rv.listId && k[1] === key));
+    }
+    saveOutbox(); rv.stack.push(entry); rv.i++; renderReview();
+  }
+  function undo() {
+    if (!rv?.stack.length) return;
+    const entry = rv.stack.pop();
+    if (entry.kept) { const j = outbox.kept.lastIndexOf(entry.kept); if (j >= 0) outbox.kept.splice(j, 1); }
+    if (entry.edit) { outbox.add = outbox.add.filter(a => a !== entry.edit).concat(entry.replaced || []); }
+    saveOutbox(); rv.i--; renderReview();
+  }
+
+  // Swipe gestures on the top card: right keep, left remove, up move. Buttons and keys do the same.
+  function fly(card, kind, then) {
+    if (!card || REDUCE()) return then();
+    const w = innerWidth;
+    card.style.transition = 'transform .22s ease-in, opacity .22s';
+    const cur = card.style.transform.match(/translate\(([-\d.]+)px, ([-\d.]+)px\)/) || [0, 0, 0];
+    card.style.transform = kind === 'move' ? `translate(${cur[1]}px, ${-innerHeight}px)`
+      : `translate(${kind === 'keep' ? w : -w}px, ${+cur[2] + 40}px) rotate(${kind === 'keep' ? 24 : -24}deg)`;
+    card.style.opacity = '0';
+    setTimeout(then, 200);
+  }
+  const showStamp = (card, kind, amount) => card.querySelectorAll('.stamp').forEach(s =>
+    s.style.opacity = s.classList.contains(kind) ? Math.min(1, amount) : 0);
+  function springBack(card) {
+    card.style.transition = REDUCE() ? 'none' : 'transform .25s cubic-bezier(.2,.9,.3,1.3)';
+    card.style.transform = ''; showStamp(card, 'none', 0);
+  }
+  function act(kind) {
+    if (!rv || !rv.deck[rv.i]) return;
+    const card = $('rvStage').querySelector('.rv-card.top');
+    if (kind === 'move') return openSheet(card);
+    showStamp(card, kind, 1);
+    fly(card, kind, () => decide(kind));
+  }
+  function wireCard(card) {
+    if (!card) return;
+    let d = null;
+    const dirOf = (dx, dy) => (-dy > Math.abs(dx) && -dy > 30) ? 'move' : dx > 0 ? 'keep' : 'remove';
+    card.addEventListener('pointerdown', e => {
+      if (e.button > 0 || e.target.closest('a,button')) return;
+      d = { x: e.clientX, y: e.clientY, t: performance.now() };
+      card.setPointerCapture(e.pointerId); card.style.transition = 'none'; card.classList.add('dragging');
+    });
+    card.addEventListener('pointermove', e => {
+      if (!d) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y, w = card.offsetWidth;
+      card.style.transform = `translate(${dx}px, ${dy}px) rotate(${dx / 18}deg)`;
+      const kind = dirOf(dx, dy);
+      showStamp(card, kind, (kind === 'move' ? -dy / (card.offsetHeight * .25) : Math.abs(dx) / (w * .3)));
+    });
+    const end = e => {
+      if (!d) return;
+      const dx = e.clientX - d.x, dy = e.clientY - d.y, dt = Math.max(1, performance.now() - d.t), w = card.offsetWidth;
+      d = null; card.classList.remove('dragging');
+      if (e.type === 'pointercancel') return springBack(card);
+      const kind = dirOf(dx, dy);
+      const far = kind === 'move' ? -dy > card.offsetHeight * .22 || (-dy > 50 && -dy / dt > .6)
+                                  : Math.abs(dx) > w * .3 || (Math.abs(dx) > 50 && Math.abs(dx) / dt > .6);
+      if (!far) return springBack(card);
+      if (kind === 'move') { springBack(card); return openSheet(card); }
+      fly(card, kind, () => decide(kind));
+    };
+    card.addEventListener('pointerup', end);
+    card.addEventListener('pointercancel', end);
+  }
+  function openSheet(card) {
+    const targets = LISTS.filter(l => l.id !== rv.listId);
+    if (!targets.length) { $('rvHint').textContent = 'Add another list to move places into it.'; return; }
+    $('rvTargets').innerHTML = targets.map((l, n) => `<button data-to="${esc(l.id)}">${esc(l.title)}${!TOUCH && n < 9 ? `<kbd>${n + 1}</kbd>` : ''}</button>`).join('');
+    $('rvSheet').hidden = false; $('rvSheet').dataset.open = '1';
+    $('rvTargets').querySelector('button')?.focus({ preventScroll: true });
+  }
+  function closeSheet() { $('rvSheet').hidden = true; delete $('rvSheet').dataset.open; }
+  function moveTo(id) {
+    closeSheet();
+    const card = $('rvStage').querySelector('.rv-card.top');
+    if (card) showStamp(card, 'move', 1);
+    fly(card, 'move', () => decide('move', id));
+  }
+  $('rvTargets').addEventListener('click', e => { const id = e.target.closest('[data-to]')?.dataset.to; if (id) moveTo(id); });
+  $('rvSheetCancel').onclick = closeSheet;
+  $('rvActions').addEventListener('click', e => { const k = e.target.closest('[data-rv]')?.dataset.rv; if (k) act(k); });
+  $('rvUndo').onclick = undo;
+  $('rvClose').onclick = closeReview;
+  addEventListener('keydown', e => {
+    if (!rv || e.metaKey || e.ctrlKey || e.altKey) return;
+    if ($('rvSheet').dataset.open) {
+      if (e.key === 'Escape') { e.preventDefault(); closeSheet(); }
+      const n = +e.key, targets = LISTS.filter(l => l.id !== rv.listId);
+      if (n >= 1 && n <= Math.min(9, targets.length)) { e.preventDefault(); moveTo(targets[n - 1].id); }
+      return;
+    }
+    const k = { ArrowRight: 'keep', ArrowLeft: 'remove', ArrowUp: 'move' }[e.key];
+    if (k) { e.preventDefault(); act(k); }
+    else if (e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') { e.preventDefault(); undo(); }
+    else if (e.key === 'Escape') { e.preventDefault(); closeReview(); }
+  });
+
+  // ---------- Changes for Google Maps: saving, undoing, and syncing with the helper ----------
+  function syncStatus(text, kind = '') { $('syncStatus').className = kind; $('syncStatus').textContent = text; }
+  const unsavedCount = () => outbox.add.length + outbox.undo.length + outbox.synced.length;
+  const toSync = () => currentEdits().filter(e => e.status === 'pending');
+  function renderSync() {
+    const edits = currentEdits(), undone = EDITS.filter(e => outbox.undo.includes(e.id));
+    const unsaved = unsavedCount() + outbox.kept.length;
+    $('syncSec').hidden = !edits.length && !undone.length && !unsaved;
+    const pending = edits.filter(e => e.status === 'pending').length;
+    $('syncCount').textContent = pending ? `(${pending} to sync)` : '';
+    const what = e => e.to ? `Move from ${esc(listTitle(e.from))} to ${esc(listTitle(e.to))}` : `Remove from ${esc(listTitle(e.from))}`;
+    const tag = { unsaved: '<span class="tag unsaved">Not saved</span>', pending: '<span class="tag">To sync</span>',
+                  synced: '<span class="tag synced">Synced</span>' };
+    $('changes').innerHTML = [...edits].reverse().map(e => `<li><span class="c"><b>${esc(e.p?.[0] || '')}</b>${what(e)}</span>${tag[e.status]}
+        ${e.status === 'synced' ? '' : `<button data-undo="${esc(e.id)}" title="Undo this change" aria-label="Undo">↶</button>`}</li>`).join('') +
+      undone.map(e => `<li><span class="c"><b>${esc(e.p?.[0] || '')}</b>Undo: ${what(e).toLowerCase()}</span><span class="tag unsaved">Not saved</span>
+        <button data-redo="${esc(e.id)}" title="Keep this change after all" aria-label="Keep the change">↷</button></li>`).join('');
+    const parts = [];
+    if (unsavedCount()) parts.push(`${unsavedCount()} change${unsavedCount() > 1 ? 's' : ''} not saved yet`);
+    if (outbox.kept.length) parts.push(`${outbox.kept.length} kept place${outbox.kept.length > 1 ? 's' : ''} not saved yet`);
+    if (pending) parts.push(`${pending} saved, waiting to sync to Google Maps`);
+    const synced = edits.filter(e => e.status === 'synced').length;
+    if (synced) parts.push(`${synced} synced (the nightly update checks them against Google)`);
+    $('syncSummary').textContent = parts.join(' · ');
+    $('saveBtn').hidden = !unsaved; $('saveBtn').textContent = 'Save changes';
+    $('saveBtn').disabled = busy;
+    $('syncBtn').hidden = TOUCH || !pending;
+    $('syncBtn').disabled = busy || unsavedCount() > 0;
+    $('syncBtn').title = unsavedCount() ? 'Save your changes first' : 'Apply the saved changes to your Google Maps lists';
+  }
+  $('changes').addEventListener('click', e => {
+    const u = e.target.closest('[data-undo]')?.dataset.undo, r = e.target.closest('[data-redo]')?.dataset.redo;
+    if (u) {
+      if (outbox.add.some(a => a.id === u)) outbox.add = outbox.add.filter(a => a.id !== u);
+      else if (!outbox.undo.includes(u)) outbox.undo.push(u);
+    }
+    if (r) outbox.undo = outbox.undo.filter(x => x !== r);
+    if (u || r) { saveOutbox(); afterChange(); }
+  });
+
+  // Save: send the outbox to the workflow (encrypted), which stores it in data/lists.enc and rebuilds this page.
+  async function saveChanges() {
+    if (busy) return;
+    if (!GH.token) return syncStatus('Saving isn’t set up yet: the page was built without a GitHub token.', 'err');
+    const batch = JSON.stringify(outbox);
+    if (batch.length > 45000) return syncStatus('That’s too many changes to save at once. Undo some, save, then redo them.', 'err');
+    setBusy(true); renderSync(); syncStatus('Starting…');
+    try {
+      await runWorkflow('edit', batch, 'Saving your changes and rebuilding the page (about a minute)…', syncStatus);
+      outbox = emptyOutbox(); saveOutbox();
+      syncStatus('Saved! Reloading…', 'ok'); await sleep(1200);
+      location.href = location.pathname + '?v=' + Date.now();
+    } catch (err) {
+      syncStatus(`Couldn’t save: ${err.message}. Your changes are still here; try again.`, 'err');
+    } finally { setBusy(false); renderSync(); }
+  }
+  $('saveBtn').onclick = saveChanges;
+
+  // The helper runs on google.com/maps, in another tab. Google Maps cuts the link to the tab that opened it, so the
+  // two pass codes instead: "Sync to Google Maps" copies the changes as a PSYNC1: code and opens Maps; the helper
+  // takes the pasted code, applies the changes, and opens this page again with #psdone=<ids> (or shows a PSDONE1:
+  // code to paste in "How syncing works"). This page then marks those changes as synced and saves.
+  const syncItems = () => toSync().filter(e => e.p?.[4]).map(e => ({ id: e.id, cid: e.p[4], name: e.p[0],
+    from: { id: e.from, title: listTitle(e.from) }, ...(e.to ? { to: { id: e.to, title: listTitle(e.to) } } : {}) }));
+  const b64u = s => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+  const syncCode = () => 'PSYNC1:' + b64u(JSON.stringify({ back: location.origin + location.pathname, items: syncItems() }));
+  function markSynced(ids) {
+    const pendingIds = new Set(toSync().map(e => e.id));
+    let n = 0;
+    for (const id of ids) if (pendingIds.has(id) && !outbox.synced.includes(id)) { outbox.synced.push(id); n++; }
+    saveOutbox(); afterChange();
+    return n;
+  }
+  function useDone(code) {   // ids of the changes the helper applied, as PSDONE1:<base64 JSON>
+    let ids; try { ids = JSON.parse(atob(code)); } catch {}
+    if (!Array.isArray(ids)) return syncStatus('That code is damaged. Copy it again from the helper.', 'err');
+    const n = markSynced(ids.map(String));
+    if (n) { syncStatus(`${n} synced to Google Maps. Saving that…`, 'ok'); saveChanges(); }
+    else syncStatus('Those changes were already marked as synced.', 'warn');
+  }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; }
+    catch { $('helperHow').open = true; $('codeIn').value = text; $('codeIn').select(); return false; }
+  }
+  $('syncBtn').onclick = async () => {
+    if (unsavedCount()) return syncStatus('Save your changes first.', 'warn');
+    const copied = await copyText(syncCode());
+    window.open('https://www.google.com/maps', '_blank', 'noopener');
+    syncStatus(copied ? 'Your changes are copied. In the Google Maps tab, click the “Place Spinner sync” bookmark and paste them there.'
+                      : 'Copy the code in the box below, then in the Google Maps tab click the “Place Spinner sync” bookmark and paste it.');
+    if (!localStorage.getItem('placeSpinner.helperUsed')) $('helperHow').open = true;
+  };
+  $('copyCode').onclick = async () => {
+    syncStatus(await copyText(syncCode()) ? 'Copied. Paste it into the helper on google.com/maps.' : 'Copy the code in the box, then paste it into the helper.', 'ok');
+  };
+  $('codeBtn').onclick = () => {
+    const m = $('codeIn').value.trim().match(/^PSDONE1:(.+)$/);
+    if (!m) return syncStatus('That isn’t a code from the helper. It starts with PSDONE1:', 'err');
+    $('codeIn').value = ''; useDone(m[1]);
+  };
+  // Back from the helper: #psdone=<code>
+  const done = location.hash.match(/^#psdone=([A-Za-z0-9+/=%]+)$/);
+  if (done) {
+    history.replaceState(null, '', location.pathname + location.search);
+    try { localStorage.setItem('placeSpinner.helperUsed', '1'); } catch {}
+    setTimeout(() => useDone(decodeURIComponent(done[1])), 0);
+  }
+  if (HELPER) $('helperLink').href = HELPER;
+  $('helperLink').onclick = e => { e.preventDefault(); syncStatus('Drag this button to your bookmarks bar, then use it on google.com/maps.', 'warn'); };
+
+  applyChanges(); buildPlaces(); renderLists(); refresh(); fitAll(); renderSync();
   matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', renderMarkers);   // marker colours follow the theme
   try {   // after adding a list, report what it brought in
     const added = sessionStorage.getItem('placeSpinner.added');

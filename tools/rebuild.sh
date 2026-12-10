@@ -9,4 +9,4 @@
 # Without DISPATCH_TOKEN the page is built without the "Add list" ability.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-node tools/update_lists.js "${1:?usage: tools/rebuild.sh add|remove|refresh|rebuild}"
+node tools/update_lists.js "${1:?usage: tools/rebuild.sh add|remove|refresh|rebuild|edit}"

@@ -1,4 +1,4 @@
-# Adds a Google Maps list (started by the site), refreshes every list nightly, and redeploys the
+# Adds or removes a Google Maps list, or saves swipe-review changes (started by the site), refreshes every list nightly, and redeploys the
 # encrypted page to GitHub Pages. Logs never contain links, list titles or place names.
 #
 # Needs repo secrets:  PLACES_PASSWORD  page password (also encrypts data/lists.enc)
@@ -13,10 +13,10 @@ on:
       action:
         description: What to do
         type: choice
-        options: [refresh, rebuild, add, remove]
+        options: [refresh, rebuild, add, remove, edit]
         default: refresh
       payload:
-        description: Encrypted list link ("add") or list id ("remove"), sent by the site
+        description: Encrypted list link ("add"), list id ("remove") or review changes ("edit"), sent by the site
         required: false
         default: ''
   schedule:
@@ -49,6 +49,7 @@ jobs:
           ACTION: ${{ inputs.action || 'refresh' }}
           ADD_PAYLOAD: ${{ inputs.action == 'add' && inputs.payload || '' }}
           REMOVE_PAYLOAD: ${{ inputs.action == 'remove' && inputs.payload || '' }}
+          EDIT_PAYLOAD: ${{ inputs.action == 'edit' && inputs.payload || '' }}
           PLACES_PASSWORD: ${{ secrets.PLACES_PASSWORD }}
           DISPATCH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
         run: node tools/update_lists.js "$ACTION"
