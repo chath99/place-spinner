@@ -26,6 +26,10 @@ A private web page that picks a random place to eat from the owner's Google Maps
   - A result card with the address and an "Open in Google Maps" button: new tab on desktop, same tab
     on touch devices so the Maps app takes over.
   - A places list: untick, delete or move (📍) individual places; All / None / Reset.
+  - **Swipe review** (December 2026): a list's **Review** button shows its places one card at a time. Swipe right
+    (or →) to keep, left (←) to remove from that list, up (↑) to move to another list; Z undoes. Changes show at once,
+    are saved through the workflow (`edit`), and can then be **synced to the real Google Maps lists** by a bookmarklet
+    helper in the owner's own signed-in browser (see "Swipe review and Google sync" below).
   - Options: "Only places in map view" and "Untick after pick".
   - "Remember on this device" on the password page.
   - Phone layout: one scrolling column (title, reel, map, places, lists).
@@ -56,12 +60,13 @@ There is no server. GitHub Pages serves one static file, and GitHub Actions is t
 |---|---|
 | `app/app.html` | App source (HTML/CSS/JS, Leaflet from unpkg, Archivo and Inter from Google Fonts). Placeholder data only: `/*__LISTS__*/`, `/*__UPDATED__*/`, `/*__GH_TOKEN__*/`. |
 | `index.html` | The published page: the built app encrypted inside `tools/locked-template.html`. |
-| `data/lists.enc` | Encrypted state, the source of truth: `{"lists":[{"id","link","title","places":[[name,address,lat,lng,cid,category],...]}]}`. `category` is Google's categories joined with `", "` (`""` if none; missing if not looked up yet). Every place is kept here, food or not. Stored as JSON `{salt, iv, ct}`. |
-| `.github/workflows/update-lists.yml` | The only workflow. Inputs `action` (`refresh`, `rebuild`, `add`, `remove`) and `payload` (encrypted). Nightly cron `23 16 * * *` UTC (about 3:23 am Melbourne). |
+| `data/lists.enc` | Encrypted state, the source of truth: `{"lists":[{"id","link","title","places":[[name,address,lat,lng,cid,category],...]}], "edits":[...], "kept":{...}}` (edits and kept: see "Swipe review and Google sync"). `category` is Google's categories joined with `", "` (`""` if none; missing if not looked up yet). Every place is kept here, food or not. Stored as JSON `{salt, iv, ct}`. |
+| `.github/workflows/update-lists.yml` | The only workflow. Inputs `action` (`refresh`, `rebuild`, `add`, `remove`, `edit`) and `payload` (encrypted). Nightly cron `23 16 * * *` UTC (about 3:23 am Melbourne). |
 | `tools/update_lists.js` | Orchestrator that the workflow runs: decrypt state → add/remove/refresh → look up missing categories → build → encrypt → write. Writes `result=` and `changed=` to `GITHUB_OUTPUT`. |
 | `tools/fetch_list_plain.js` | Resolve a `maps.app.goo.gl` link to a list id; fetch the list data, and a place's categories, with plain HTTP. |
 | `tools/fetch_list.js` | The same with headless Chromium (Playwright). Fallback only, not used by the workflow. |
 | `tools/extract_places.py` | Raw Google response → `{title, places}`. Converts signed cids to unsigned. |
+| `tools/helper.js` | The Google sync helper. `build.py` turns it into a `javascript:` bookmarklet link (`HELPER`) in the page. Holds no data. |
 | `tools/build.py` | Leaves out places that aren't food or drink (`is_food`), then injects lists, update time and `DISPATCH_TOKEN` into `app/app.html`. Output is plaintext and must stay in `build/`. |
 | `tools/secretbox.js`, `tools/encrypt.js`, `tools/locked-template.html` | Encryption helpers and the password page. |
 | `tools/rebuild.sh` | Runs the orchestrator locally. |
@@ -105,6 +110,39 @@ open a place:
    (supermarkets, grocers, bottle shops, suppliers…). Places with no category are kept, so a failed
    lookup never hides a restaurant. To change what counts as food, edit those two patterns and run `rebuild`:
    no re-fetching is needed, because every place and its category stays in `data/lists.enc`.
+
+### Swipe review and Google sync
+
+The app can't write to Google from GitHub (that would need the owner's Google cookies in a secret: rejected).
+Instead changes live in the app first, and a helper in the owner's own browser applies them to Google on demand.
+
+1. **Review.** `openReview()` deals the list's places (skipping ones already kept) as cards. Each decision goes into
+   the *outbox* in `localStorage['placeSpinner.outbox.v1']` = `{add:[{id,key,from,to?,p}], undo:[id], synced:[id], kept:[[listId,key]]}`.
+   `applyChanges()` applies saved `EDITS` plus the outbox on top of `PLACES`, so changes show straight away
+   (list counts and overlap are recomputed in the browser).
+2. **Save.** The outbox goes to the workflow as `action: edit` (encrypted payload, like add/remove).
+   `update_lists.js` `applyEdits()` stores it in the state: `edits: [{id, key, from, to?, at, status: pending|synced, place}]`
+   and `kept: {listId: [key]}`. Every part is idempotent. The site clears the outbox once the run succeeds.
+   `key` = unsigned cid, or `name|lat|lng` (rounded to 4 places) when there's no cid; `build.py place_key()` and
+   `update_lists.js placeKey()` must agree.
+3. **Sync (computer only).** "Sync to Google Maps" copies a `PSYNC1:<base64 JSON>` code (`{back, items:[{id,cid,name,from,to}]}`)
+   and opens google.com/maps. The owner clicks the **Place Spinner sync** bookmarklet there and pastes. For each change the
+   helper reads the list(s) with `getlist`, finds the place's two-part id, calls `createitem` (moves: add first) and/or
+   `deleteitem`, then reads the list again to check. A place already in the right state counts as done. A CAPTCHA or
+   sign-in problem stops the run; other failures are marked ✗ and stay pending. "Back to Place Spinner" opens the app
+   with `#psdone=<base64 ids>` (or shows a `PSDONE1:` code to paste), and the app saves them as `synced`.
+   Google Maps sends `Cross-Origin-Opener-Policy: same-origin-allow-popups`, so `window.opener`/postMessage between the
+   tabs doesn't work; that's why codes are used.
+4. **Refresh.** `reconcile()`: for each list fetched, a `pending` change is dropped once Google already matches it,
+   a `synced` one at the first refresh after the sync, and `kept` marks for places no longer in the list are dropped.
+
+**Google's list-edit requests** (recorded from the Maps web page with a HAR, December 2026; unofficial):
+- `GET /maps/preview/entitylist/createitem` and `.../deleteitem` on www.google.com, same-origin with the session cookies,
+  `pb=!1m4!1s<LIST_ID>!2e1!3m1!1e1!2m14!2m6!6m2!3d<lat>!4d<lng>!7m2!1y<id1>!2y<id2>!3s<name>!9m5!1m1!1e1!2m2!1y<id1>!2y<id2>!3m3!1s<google.kEI>!7e81!28e2!4s<token>`.
+  `<id1>`/`<id2>` are `e[1][6][0]`/`e[1][6][1]` of the `getlist` entry (id2 is the signed cid). The list id is the same one the share link resolves to.
+- `<token>` (`AMAbH…:<13-digit time>`) is required: without it, or with the wrong one, Google answers HTTP 400.
+  The Maps page HTML holds about 12 such tokens; one works for `deleteitem`, another for `createitem` (5th and 7th on
+  the day it was tested), unlabelled. The helper tries them in turn and keeps the one that gets HTTP 200.
 
 ### Encryption
 
@@ -245,6 +283,11 @@ show up. The app also accepts old signed-cid keys.
 - **OSM tile usage policy:** personal, low traffic is fine. Heavy use should switch to a tile provider
   with a key.
 - **Workflow runs and their (encrypted) inputs are public.** Logs contain no readable data.
+- **Google sync uses unofficial, undocumented requests** and page tokens. Google can change or block them at any time;
+  the helper then fails safely (nothing is marked synced). Only lists the owner owns or can edit can be changed.
+  If it breaks: record a new HAR of saving/unsaving a place in Maps and compare with "Swipe review and Google sync".
+- **Two saves at once:** the workflow's concurrency group keeps one run waiting and cancels an older waiting one,
+  so a third quick save could be dropped. The site keeps the outbox until a save succeeds, so pressing Save again recovers it.
 
 ## Testing approach
 
@@ -259,6 +302,10 @@ preinstalled in Claude Code cloud sessions):
 - Check that the name in the reel's highlight bar matches the announced winner.
 - Emulate `devices['iPhone 13']` and `devices['Pixel 7']` for the phone layout and link targets.
 - Before committing: `git diff --cached` must contain no place names, links, list ids, password or token.
+- Swipe review (December 2026): an end-to-end script (fixture state with 3 lists; the GitHub mock really runs
+  `update_lists.js edit`) drives keys, mouse swipes, the move sheet, undo, saving, the sync code, the helper with a fake
+  Google, and `#psdone`; a second script runs the helper's real request code against a mocked google.com (token
+  discovery, signed ids, verify, CAPTCHA stop); `applyEdits`/`reconcile` are exported for unit checks.
 
 ## Backlog ideas
 
